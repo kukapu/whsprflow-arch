@@ -458,11 +458,13 @@ PATH="$tmp/fake-bin:$PATH" HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" \
 	done
 	"$electron" 60 &
 	electron_pid=$!
+	(exec -a "$electron --type=renderer" "$electron" 60) &
+	renderer_pid=$!
 	"$helper" 60 &
 	helper_pid=$!
 	"$foreign" 60 &
 	foreign_pid=$!
-	trap 'kill "$electron_pid" "$helper_pid" "$foreign_pid" 2>/dev/null || true; wait || true' EXIT
+	trap 'kill "$electron_pid" "$renderer_pid" "$helper_pid" "$foreign_pid" 2>/dev/null || true; wait || true' EXIT
 	for executable in "$electron" "$helper"; do
 		pid=$electron_pid
 		[[ $executable == "$helper" ]] && pid=$helper_pid
@@ -492,6 +494,7 @@ PATH="$tmp/fake-bin:$PATH" HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" \
 	grep -qF 'address:0x123' "$WISPR_TEST_HYPR_DISPATCH"
 	"$root/bin/wispr-flow" --stop
 	[[ $("$root/bin/wispr-flow" --status) == $'Electron principal: 0\nHelper: 0' ]]
+	! kill -0 "$renderer_pid" 2>/dev/null
 	kill -0 "$foreign_pid"
 )
 
@@ -575,7 +578,7 @@ jq -e '
 		any(.value == "copy_last_text" and .shortcut == [160,164,88]) and
 		any(.value == "lens" and .shortcut == [162,85]) and
 		any(.value == "undo" and .shortcut == [162,90]) and
-		all(.shortcut[]; . > 0))
+		all(.[] | .shortcut[]; . > 0))
 ' "$legacy" >/dev/null
 cp "$legacy" "$tmp/legacy-config.expected"
 XDG_CONFIG_HOME="$tmp/legacy-config" "$root/bin/wispr-flow-configure" migrate-shortcuts

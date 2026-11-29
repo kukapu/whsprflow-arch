@@ -56,6 +56,9 @@ is_main_electron() {
 	local -a args
 	mapfile -d '' -t args 2>/dev/null < "/proc/$pid/cmdline" || return 1
 	(("${#args[@]}")) || return 1
+	# Chromium can replace argv with a single process title. Its child
+	# titles start with the executable followed immediately by --type.
+	[[ ${args[0]} =~ (^|/)wispr-flow[[:blank:]]--type= ]] && return 1
 	for arg in "${args[@]:1}"; do
 		[[ $arg == --type=* ]] && return 1
 	done
