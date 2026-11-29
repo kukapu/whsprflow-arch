@@ -131,10 +131,10 @@ if $system_setup; then
 	info 'Instalando dependencias de Arch'
 	sudo pacman -S --needed \
 		acl alsa-lib asar at-spi2-core curl desktop-file-utils git gtk3 jq libpulse \
-		libsecret nodejs nss perl python unzip wl-clipboard xdg-utils xorg-xwayland
+		libsecret nodejs nss python unzip wl-clipboard xdg-utils xorg-xwayland
 fi
 
-for cmd in asar curl file git jq node perl python3 sha256sum unzip xdg-mime; do
+for cmd in asar curl file git jq node python3 sha256sum unzip xdg-mime; do
 	have "$cmd" || die "Falta '$cmd'. Instala las dependencias o no uses --no-system-setup."
 done
 [[ -x /usr/bin/asar ]] \

@@ -94,6 +94,7 @@ whsprflow-arch/
 |   |   `-- uinput.rs
 |   |-- helper-env-fallback.sh
 |   |-- helper-resolver-fallback.sh
+|   |-- linux-deeplink-dispatch.sh
 |   |-- window-frame-fallback.sh
 |   `-- linux-runtime-fixes.sh
 |-- scripts/
@@ -416,6 +417,10 @@ respondio, SQLite completo 188 migraciones y la segunda instancia cerro el Hub
 con `--quit-app`.
 Al repetir la prueba con un perfil creado por **1.6.957**, SQLite paso de
 157 a 188 migraciones y conservo los datos de prueba.
+Con el lanzador y el archivo de escritorio del paquete se verificaron los
+enlaces `wispr-flow:` con el Hub cerrado y abierto, la visibilidad del Hub y
+el cierre con helpers de otra instalacion activos. `--doctor` identifica la
+base de datos activa en su ruta original.
 
 Para revisar si hay una nueva version, consulta el
 [manifiesto de Windows](https://dl.wisprflow.com/wispr-flow/win32/latest.json).

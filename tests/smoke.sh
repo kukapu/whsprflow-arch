@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 for script in "$root/install.sh" "$root/uninstall.sh" "$root/bin/wispr-flow" \
 	"$root/bin/wispr-flow-configure" "$root/patches/linux-runtime-fixes.sh" \
+	"$root/patches/linux-deeplink-dispatch.sh" \
 	"$root/patches/helper-env-fallback.sh" \
 	"$root/patches/helper-resolver-fallback.sh" \
 	"$root/patches/window-frame-fallback.sh" \
@@ -47,7 +48,7 @@ bash -c '
 	for dependency in hicolor-icon-theme hyprland libcups libgcc libstdc++ nodejs pango; do
 		[[ " ${depends[*]} " == *" $dependency "* ]]
 	done
-	for dependency in asar perl python unzip; do
+	for dependency in asar python unzip; do
 		[[ " ${makedepends[*]} " == *" $dependency "* ]]
 	done
 	[[ " ${makedepends[*]} " != *" nodejs "* ]]

@@ -133,12 +133,54 @@ class PatchFallbacks(unittest.TestCase):
                 f"assert.deepEqual(config,{expected});",
             )
 
+    def test_linux_deep_links_wait_for_the_hub_renderer(self):
+        source = (
+            'function openPage(){if(!state.RA.hubWindow)return void log().warn('
+            '"Hub window not yet initialized, cannot show window for open app deeplink")}'
+            'function singleInstance(){electron.app.requestSingleInstanceLock()||'
+            '(log().warn("App is already running, exiting"),process.exit(0))}'
+            '(()=>{let ok;if(ok=electron.app.setAsDefaultProtocolClient("wispr-flow"),'
+            'win.H8||"linux"===process.platform){/*WISPR_LINUX_DEEPLINK*/'
+            'const url=parse(process.argv.find(value=>value.startsWith("wispr-flow:")));'
+            'url&&dispatch(url)}electron.app.on("second-instance",(event,argv)=>{'
+            'if(argv.includes("--quit-app"))return;else{if(win.H8){'
+            'const url=parse(argv.find(value=>value.startsWith("wispr-flow:")));'
+            'if(url)return void dispatch(url)}}})})();'
+        )
+        patched = self.patch("linux-deeplink-dispatch.sh", source)
+        setup = (
+            'const {EventEmitter}=require("node:events");'
+            'const app=new EventEmitter();'
+            'app.setAsDefaultProtocolClient=()=>true;'
+            'const electron={app},win={H8:false},state={RA:{}},calls=[];'
+            'const parse=url=>url,dispatch=url=>calls.push(url);'
+            'const cold="wispr-flow://open/history",warm="wispr-flow://open/dictionary";'
+            'const process={platform:"linux",argv:[cold]};'
+            'const window=()=>{const webContents=new EventEmitter();'
+            'webContents.isLoadingMainFrame=()=>true;return {webContents,isDestroyed:()=>false}};'
+        )
+        assertions = (
+            'app.emit("second-instance",{},[warm]);'
+            'const splash=window();app.emit("browser-window-created",{},splash);'
+            'splash.webContents.emit("did-finish-load");assert.deepEqual(calls,[]);'
+            'const hub=window();app.emit("browser-window-created",{},hub);state.RA.hubWindow=hub;'
+            'assert.deepEqual(calls,[]);hub.webContents.emit("did-finish-load");'
+            'assert.deepEqual(calls,[cold,warm]);'
+            'assert.equal(app.listenerCount("browser-window-created"),0);'
+            'app.emit("second-instance",{},[warm]);assert.deepEqual(calls,[cold,warm]);'
+            'hub.webContents.emit("did-finish-load");assert.deepEqual(calls,[cold,warm,warm]);'
+            'hub.webContents.isLoadingMainFrame=()=>false;'
+            'app.emit("second-instance",{},[cold]);assert.deepEqual(calls,[cold,warm,warm,cold]);'
+        )
+        self.evaluate(patched, setup, assertions)
+
     def test_unknown_bundle_is_rejected_without_modification(self):
         for script in (
             "helper-resolver-fallback.sh",
             "helper-env-fallback.sh",
             "window-frame-fallback.sh",
             "linux-runtime-fixes.sh",
+            "linux-deeplink-dispatch.sh",
         ):
             with tempfile.TemporaryDirectory() as directory:
                 bundle = pathlib.Path(directory) / "index.js"

@@ -113,10 +113,11 @@ stop_wispr() {
 		return 1
 	fi
 	if virtual_keyboard_present; then
-		printf 'ERROR: el teclado virtual de Wispr sigue presente.\n' >&2
-		return 1
+		# Different installs use the same device name. Only the exact process
+		# paths above can tell whether this installation is still running.
+		printf 'AVISO: sigue presente un teclado virtual de Wispr que puede pertenecer a otra instalacion.\n' >&2
 	fi
-	printf 'Wispr Flow detenido; no quedan procesos ni teclado virtual Wispr.\n'
+	printf 'Wispr Flow detenido; no quedan procesos de esta instalacion.\n'
 }
 
 require_hyprland() {
@@ -373,6 +374,14 @@ case "${1:-}" in
 	--doctor)
 		# User installs cannot carry a setuid sandbox, matching AppImage behavior.
 		[[ $package_type == appimage ]] && export APPIMAGE="$install_root/Wispr-Flow.AppImage"
+		# Upstream migrated the database to XDG config. This package still
+		# uses the original path to keep data shared across upgrades.
+		_doctor_check_legacy_data_dir() {
+			local database="$HOME/Library/Application Support/Wispr Flow/flow.sqlite"
+			if [[ -f $database ]]; then
+				_pass "Base de datos activa: $database"
+			fi
+		}
 		rc=0
 		run_doctor "$helper_bin" "$electron_bin" || rc=$?
 		printf '\nIntegracion whsprflow-arch\n'

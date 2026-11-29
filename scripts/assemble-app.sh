@@ -106,7 +106,7 @@ output_parent="$(dirname -- "$output_dir")"
 [[ -d $output_parent && -w $output_parent ]] \
 	|| die "El padre del directorio de salida no existe o no es escribible: $output_parent"
 
-for cmd in file grep install node od perl python3 realpath tr unzip; do
+for cmd in file grep install node od python3 realpath tr unzip; do
 	command -v "$cmd" >/dev/null 2>&1 || die "Falta la dependencia de build '$cmd'."
 done
 asar_cmd="$(command -v "$asar_bin" 2>/dev/null)" \
@@ -145,6 +145,8 @@ do
 done
 [[ -f $script_dir/patches/linux-runtime-fixes.sh ]] \
 	|| die 'Falta patches/linux-runtime-fixes.sh.'
+[[ -f $script_dir/patches/linux-deeplink-dispatch.sh ]] \
+	|| die 'Falta patches/linux-deeplink-dispatch.sh.'
 [[ -f $script_dir/assets/UNLICENSE ]] || die 'Falta assets/UNLICENSE.'
 
 unzip -tq "$nupkg" >/dev/null || die 'El NUPKG no es un ZIP valido.'
@@ -215,6 +217,7 @@ if ! bash "$patch_dir/linux-window-frame.sh" "$main_bundle"; then
 	bash "$script_dir/patches/window-frame-fallback.sh" "$main_bundle"
 fi
 bash "$patch_dir/linux-deeplink.sh" "$main_bundle"
+bash "$script_dir/patches/linux-deeplink-dispatch.sh" "$main_bundle"
 bash "$patch_dir/linux-hub-focusable.sh" "$main_bundle"
 bash "$patch_dir/linux-main-shortcut-defaults.sh" "$main_bundle"
 bash "$patch_dir/linux-renderer-chrome.sh" "$hub_renderer"
@@ -227,18 +230,6 @@ for renderer in "$work_dir"/app/.webpack/renderer/*/index.js; do
 	renderer_count=$((renderer_count + 1))
 done
 ((renderer_count > 0)) || die 'No se adapto ningun renderer a Linux.'
-
-# Use the Windows argv callback on Linux as well. Older clients quit
-# asynchronously on a second launch, while 1.6.1655 already exits immediately.
-perl -0777 -pi -e '
-	$n += s{
-		(\.app\.on\("second-instance",\([\w\x24]+,([\w\x24]+)\)=>\{.{0,700}?else\{if\([\w\x24]+\.[\w\x24]+)
-		(\)\{const[ ][\w\x24]+=[\w\x24]+\(\2\.find\(([\w\x24]+)=>\4\.startsWith\("wispr-flow:"\))
-	}{$1||"linux"===process.platform/*WISPR_LINUX_WARM_DEEPLINK*/$3}gsx;
-	$q += s/(App is already running, quitting"\),void e\.app\.)quit\(\)/${1}exit()/g;
-	$q += () = /requestSingleInstanceLock\(\)\|\|\([\w\x24]+\(\)\.warn\("App is already running, exiting"\),process\.exit\(0\)\)/g;
-	END { die "expected one warm-deeplink and synchronous singleton exit; got deeplink=$n singleton=$q\n" unless $n == 1 && $q == 1 }
-' "$main_bundle"
 
 bash "$script_dir/patches/linux-runtime-fixes.sh" "$main_bundle"
 
@@ -284,6 +275,7 @@ install -m 0644 "$script_dir/assets/UNLICENSE" "$resources_dst/Release/helper.UN
 for marker in \
 	WISPR_LINUX_HELPER_BRANCH WISPR_LINUX_HELPER_ENV WISPR_LINUX_FRAMELESS \
 	WISPR_LINUX_HUB_FOCUSABLE WISPR_LINUX_DEEPLINK WISPR_LINUX_WARM_DEEPLINK \
+	WISPR_LINUX_DEEPLINK_QUEUE \
 	WISPR_LINUX_MAIN_SHORTCUT_DEFAULTS \
 	WISPR_LINUX_WIN32_CHROME WISPR_LINUX_RENDERER_ISWIN \
 	WISPR_LINUX_TRANSIENT_STATUS_HIDE WISPR_LINUX_LOCAL_START_SOUND WISPR_LINUX_LOCAL_STOP_SOUND
