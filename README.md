@@ -414,6 +414,8 @@ El 29 de noviembre de 2026 se probo el arranque con un perfil temporal en
 Omarchy 4.5.0 y Hyprland 0.56.2. El Hub se abrio en Wayland nativo, el helper
 respondio, SQLite completo 188 migraciones y la segunda instancia cerro el Hub
 con `--quit-app`.
+Al repetir la prueba con un perfil creado por **1.6.957**, SQLite paso de
+157 a 188 migraciones y conservo los datos de prueba.
 
 Para revisar si hay una nueva version, consulta el
 [manifiesto de Windows](https://dl.wisprflow.com/wispr-flow/win32/latest.json).
