@@ -23,8 +23,8 @@ pkgbuild="$aur_dir/PKGBUILD"
 bash -n "$pkgbuild"
 bash -n "$aur_dir/wispr-flow-hyprland.install"
 
-support_commit='441ca9540ac60edb48f0bc0d7fa72f1a3553a785'
-support_sha256='868326f2f5fe72ff16487aeba4b5a4c69ee904f00af4274ca213a54f1123e09c'
+support_commit='b32ecfae1da4072a94f6640acdce0987ad23f995'
+support_sha256='b813e324eff57f1702a83fe4c4d99532c172b0eafbfee6729ad69f0ad68d8582'
 bash -c '
 	set -Eeuo pipefail
 	CARCH=x86_64
