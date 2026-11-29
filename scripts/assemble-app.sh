@@ -8,7 +8,8 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 usage() {
 	cat <<'EOF'
 Uso: assemble-app.sh --version VERSION --nupkg FILE --electron-zip FILE \
-  --sqlite FILE --helper FILE --port-dir DIR --output-dir DIR \
+  --sqlite FILE --onnx-tar FILE --onnx-notices FILE --helper FILE \
+  --port-dir DIR --output-dir DIR \
   [--asar-bin COMMAND]
 
 Ensamblado aislado, sin descargas ni instalacion del sistema.
@@ -17,6 +18,8 @@ Ensamblado aislado, sin descargas ni instalacion del sistema.
   --nupkg FILE          NUPKG oficial de Wispr Flow.
   --electron-zip FILE   ZIP oficial de Electron para Linux x86_64.
   --sqlite FILE         Modulo node_sqlite3 Linux x86_64.
+  --onnx-tar FILE       Tarball oficial de onnxruntime-node.
+  --onnx-notices FILE   Wheel oficial de ONNX Runtime con las licencias.
   --helper FILE         Helper Linux x86_64.
   --port-dir DIR        Checkout local del port Linux fijado.
   --output-dir DIR      Runtime directo de salida; no debe existir.
@@ -51,6 +54,8 @@ version=''
 nupkg=''
 electron_zip=''
 sqlite_bin=''
+onnx_tar=''
+onnx_notices=''
 helper_bin=''
 port_dir=''
 output_dir=''
@@ -59,7 +64,7 @@ asar_seen=false
 
 while (($#)); do
 	case "$1" in
-		--version|--nupkg|--electron-zip|--sqlite|--helper|--port-dir|--output-dir|--asar-bin)
+		--version|--nupkg|--electron-zip|--sqlite|--onnx-tar|--onnx-notices|--helper|--port-dir|--output-dir|--asar-bin)
 			(($# >= 2)) || usage_error "$1 necesita un valor."
 			flag="$1"
 			value="$2"
@@ -68,6 +73,8 @@ while (($#)); do
 				--nupkg) set_once nupkg "$value" "$flag" ;;
 				--electron-zip) set_once electron_zip "$value" "$flag" ;;
 				--sqlite) set_once sqlite_bin "$value" "$flag" ;;
+				--onnx-tar) set_once onnx_tar "$value" "$flag" ;;
+				--onnx-notices) set_once onnx_notices "$value" "$flag" ;;
 				--helper) set_once helper_bin "$value" "$flag" ;;
 				--port-dir) set_once port_dir "$value" "$flag" ;;
 				--output-dir) set_once output_dir "$value" "$flag" ;;
@@ -92,6 +99,8 @@ done
 [[ -n $nupkg ]] || usage_error 'Falta --nupkg.'
 [[ -n $electron_zip ]] || usage_error 'Falta --electron-zip.'
 [[ -n $sqlite_bin ]] || usage_error 'Falta --sqlite.'
+[[ -n $onnx_tar ]] || usage_error 'Falta --onnx-tar.'
+[[ -n $onnx_notices ]] || usage_error 'Falta --onnx-notices.'
 [[ -n $helper_bin ]] || usage_error 'Falta --helper.'
 [[ -n $port_dir ]] || usage_error 'Falta --port-dir.'
 [[ -n $output_dir ]] || usage_error 'Falta --output-dir.'
@@ -106,7 +115,7 @@ output_parent="$(dirname -- "$output_dir")"
 [[ -d $output_parent && -w $output_parent ]] \
 	|| die "El padre del directorio de salida no existe o no es escribible: $output_parent"
 
-for cmd in file grep install node od python3 realpath tr unzip; do
+for cmd in file grep install node od python3 realpath tar tr unzip; do
 	command -v "$cmd" >/dev/null 2>&1 || die "Falta la dependencia de build '$cmd'."
 done
 asar_cmd="$(command -v "$asar_bin" 2>/dev/null)" \
@@ -123,6 +132,8 @@ canonical_file() {
 nupkg="$(canonical_file "$nupkg" 'El NUPKG')"
 electron_zip="$(canonical_file "$electron_zip" 'El ZIP de Electron')"
 sqlite_bin="$(canonical_file "$sqlite_bin" 'El modulo SQLite')"
+onnx_tar="$(canonical_file "$onnx_tar" 'El tarball de ONNX Runtime')"
+onnx_notices="$(canonical_file "$onnx_notices" 'El wheel con las licencias de ONNX Runtime')"
 helper_bin="$(canonical_file "$helper_bin" 'El helper')"
 [[ -d $port_dir && -r $port_dir ]] || die "El port no es un directorio legible: $port_dir"
 port_dir="$(realpath -e -- "$port_dir")"
@@ -180,7 +191,7 @@ unzip -q "$electron_zip" -d "$work_dir/runtime"
 
 resources_src="$work_dir/nupkg/lib/net45/resources"
 [[ -f $resources_src/app.asar ]] || die 'El NUPKG no contiene resources/app.asar.'
-for resource_dir in assets migrations; do
+for resource_dir in assets migrations fasttext; do
 	[[ -d $resources_src/$resource_dir ]] \
 		|| die "El NUPKG no contiene resources/$resource_dir."
 done
@@ -243,21 +254,40 @@ install -m 0755 "$sqlite_bin" "$native_dir/node_sqlite3.node"
 [[ $(od -An -N4 -tx1 "$native_dir/node_sqlite3.node" | tr -d ' \n') == 7f454c46 ]] \
 	|| die 'El modulo SQLite no conserva la cabecera ELF esperada.'
 
+onnx_module="$work_dir/app/node_modules/onnxruntime-node"
+onnx_linux='bin/napi-v6/linux/x64'
+mkdir -p "$work_dir/onnx" "$onnx_module/$onnx_linux"
+tar -xzf "$onnx_tar" -C "$work_dir/onnx" --strip-components=1 -- \
+	package/package.json "package/$onnx_linux/onnxruntime_binding.node" \
+	"package/$onnx_linux/libonnxruntime.so.1"
+onnx_version="$(node -p 'require(process.argv[1]).version' "$onnx_module/package.json")"
+[[ $(node -p 'require(process.argv[1]).version' "$work_dir/onnx/package.json") == "$onnx_version" ]] \
+	|| die "El modulo ONNX Linux no coincide con la version $onnx_version del cliente."
+[[ $(basename -- "$onnx_notices") == "onnxruntime-$onnx_version-"*.whl ]] \
+	|| die "El wheel de licencias de ONNX no coincide con la version $onnx_version."
+install -m 0755 "$work_dir/onnx/$onnx_linux/onnxruntime_binding.node" "$onnx_module/$onnx_linux/"
+install -m 0644 "$work_dir/onnx/$onnx_linux/libonnxruntime.so.1" "$onnx_module/$onnx_linux/"
+rm -rf -- "$onnx_module/bin/napi-v6/win32"
+
 node --check "$main_bundle"
 for renderer in "$work_dir"/app/.webpack/renderer/*/index.js; do
 	[[ -f $renderer ]] && node --check "$renderer"
 done
 
 resources_dst="$work_dir/runtime/resources"
-mkdir -p "$resources_dst/Release"
+mkdir -p "$resources_dst/Release" "$resources_dst/licenses"
 cp -a "$resources_src/assets" "$resources_dst/assets"
 cp -a "$resources_src/migrations" "$resources_dst/migrations"
+cp -a "$resources_src/fasttext" "$resources_dst/fasttext"
+unzip -p "$onnx_notices" onnxruntime/LICENSE > "$resources_dst/licenses/ONNX-MIT"
+unzip -p "$onnx_notices" onnxruntime/ThirdPartyNotices.txt \
+	> "$resources_dst/licenses/ONNX-THIRD-PARTY"
 for extra in ax-inspect-lib.mjs ax-inspect-server.mjs ax-inspect.mjs; do
 	[[ -f $resources_src/$extra ]] && cp "$resources_src/$extra" "$resources_dst/$extra"
 done
 
 rm -f "$work_dir/app/.webpack/main/native_modules/lib"/crypt32-*.node
-"$asar_cmd" pack "$work_dir/app" "$resources_dst/app.asar" --unpack '*.node'
+"$asar_cmd" pack "$work_dir/app" "$resources_dst/app.asar" --unpack '{*.node,*.so.*}'
 install -m 0755 "$sqlite_bin" \
 	"$resources_dst/app.asar.unpacked/.webpack/main/native_modules/build/Release/node_sqlite3.node"
 "$asar_cmd" list "$resources_dst/app.asar" > "$work_dir/asar-files.txt"
@@ -298,6 +328,14 @@ for runtime_file in \
 	"$work_dir/runtime/chrome-sandbox" \
 	"$resources_dst/app.asar" \
 	"$resources_dst/app.asar.unpacked/.webpack/main/native_modules/build/Release/node_sqlite3.node" \
+	"$resources_dst/app.asar.unpacked/node_modules/onnxruntime-node/$onnx_linux/onnxruntime_binding.node" \
+	"$resources_dst/app.asar.unpacked/node_modules/onnxruntime-node/$onnx_linux/libonnxruntime.so.1" \
+	"$resources_dst/fasttext/fasttext_wasm.cjs" \
+	"$resources_dst/fasttext/lid.176.ftz" \
+	"$resources_dst/fasttext/LICENSE-fastText" \
+	"$resources_dst/fasttext/NOTICE" \
+	"$resources_dst/licenses/ONNX-MIT" \
+	"$resources_dst/licenses/ONNX-THIRD-PARTY" \
 	"$resources_dst/Release/wispr-flow-linux-helper" \
 	"$resources_dst/Release/helper.UNLICENSE" \
 	"$work_dir/runtime/launcher-common.sh" \

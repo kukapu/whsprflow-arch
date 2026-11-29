@@ -35,7 +35,7 @@ bash -c '
 	[[ $pkgver == 1.6.1655 && $pkgrel == 1 ]]
 	[[ ${arch[*]} == x86_64 ]]
 	[[ $url == https://github.com/kukapu/whsprflow-arch ]]
-	[[ ${license[*]} == "0BSD AND BSD-3-Clause AND LicenseRef-Proprietary AND MIT AND Unlicense" ]]
+	[[ ${license[*]} == "0BSD AND BSD-3-Clause AND CC-BY-SA-3.0 AND LicenseRef-Proprietary AND MIT AND Unlicense" ]]
 	[[ ${provides[*]} == "wispr-flow=1.6.1655" ]]
 	[[ ${conflicts[*]} == wispr-flow ]]
 	[[ -z ${replaces+x} ]]
@@ -44,7 +44,7 @@ bash -c '
 	[[ $_support_commit == "$support_commit" ]]
 	[[ ${sha256sums[0]} == "$support_sha256" ]]
 	[[ ${#source[@]} -eq ${#sha256sums[@]} ]]
-	[[ ${noextract[*]} == "WisprFlow-1.6.1655-full.nupkg electron-v43.8.13-linux-x64.zip" ]]
+	[[ ${noextract[*]} == "WisprFlow-1.6.1655-full.nupkg electron-v43.8.13-linux-x64.zip onnxruntime-node-1.31.1.tgz onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl" ]]
 	for dependency in hicolor-icon-theme hyprland libcups libgcc libstdc++ nodejs pango; do
 		[[ " ${depends[*]} " == *" $dependency "* ]]
 	done
@@ -112,7 +112,7 @@ cmp "$root/assets/UNLICENSE" "$root/LICENSES/Unlicense.txt"
 assembler="$root/scripts/assemble-app.sh"
 [[ -x $assembler ]]
 assembler_help="$($assembler --help)"
-for flag in --version --nupkg --electron-zip --sqlite --helper --port-dir \
+for flag in --version --nupkg --electron-zip --sqlite --onnx-tar --onnx-notices --helper --port-dir \
 	--output-dir --asar-bin; do
 	grep -q -- "$flag" <<< "$assembler_help"
 done
@@ -135,6 +135,8 @@ if "$assembler" \
 		--nupkg /dev/null \
 		--electron-zip /dev/null \
 		--sqlite /dev/null \
+		--onnx-tar /dev/null \
+		--onnx-notices /dev/null \
 		--helper /dev/null \
 		--port-dir "$tmp" \
 		--output-dir "$tmp/existing-runtime" \
@@ -374,8 +376,15 @@ cat > "$tmp/fake-bin/hyprctl" <<'EOF'
 #!/usr/bin/env bash
 [[ ${WISPR_TEST_HYPR_OFFLINE:-0} == 1 ]] && exit 1
 case "$1" in
-	clients) printf '[{"class":"wispr-flow","title":"Hub","address":"0x123","workspace":{"id":1,"name":"1"}}]\n' ;;
-	dispatch) printf 'dispatch rejected\n' >&2; exit 1 ;;
+	clients)
+		printf '[{"class":"wispr-flow","title":"Hub","address":"0x999","pid":%s},{"class":"wispr-flow","title":"Hub","address":"0x123","pid":%s}]\n' \
+			"${WISPR_TEST_FOREIGN_PID:-null}" "${WISPR_TEST_OWN_PID:-null}"
+		;;
+	dispatch)
+		printf '%s\n' "$*" > "${WISPR_TEST_HYPR_DISPATCH:?}"
+		printf 'dispatch rejected\n' >&2
+		exit 1
+		;;
 	*) printf '{}\n' ;;
 esac
 EOF
@@ -437,11 +446,54 @@ PATH="$tmp/fake-bin:$PATH" HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" \
 	WISPR_FLOW_SKIP_HYPR_RELOAD=1 \
 	"$root/bin/wispr-flow-configure" hyprland-rules off
 
-if PATH="$tmp/fake-bin:$PATH" HOME="$tmp/home" WISPR_FLOW_INSTALL_ROOT="$tmp/app" \
-	"$root/bin/wispr-flow" --hide 2>/dev/null; then
-	printf 'ERROR: --hide debe propagar un fallo de hyprctl.\n' >&2
-	exit 1
-fi
+(
+	process_root="$tmp/process-app"
+	electron="$process_root/usr/lib/wispr-flow/wispr-flow"
+	helper="$process_root/usr/lib/wispr-flow/resources/Release/wispr-flow-linux-helper"
+	foreign="$tmp/foreign/wispr-flow"
+	mkdir -p "$(dirname "$helper")" "$(dirname "$foreign")"
+	cp "$tmp/app/usr/lib/wispr-flow/launcher-common.sh" "$(dirname "$electron")"
+	for executable in "$electron" "$helper" "$foreign"; do
+		cp "$(command -v sleep)" "$executable"
+	done
+	"$electron" 60 &
+	electron_pid=$!
+	"$helper" 60 &
+	helper_pid=$!
+	"$foreign" 60 &
+	foreign_pid=$!
+	trap 'kill "$electron_pid" "$helper_pid" "$foreign_pid" 2>/dev/null || true; wait || true' EXIT
+	for executable in "$electron" "$helper"; do
+		pid=$electron_pid
+		[[ $executable == "$helper" ]] && pid=$helper_pid
+		for ((i=0; i<50; i++)); do
+			[[ $(readlink "/proc/$pid/exe" 2>/dev/null) == "$executable" ]] && break
+			sleep 0.02
+		done
+		cp "$executable" "$executable.next"
+		mv -T "$executable.next" "$executable"
+		[[ $(readlink "/proc/$pid/exe") == "$executable (deleted)" ]]
+	done
+	export PATH="$tmp/fake-bin:$PATH" HOME="$tmp/home" TMPDIR="$tmp"
+	export WISPR_FLOW_INSTALL_ROOT="$process_root" WISPR_TEST_FOREIGN_PID="$foreign_pid"
+	export WISPR_TEST_HYPR_DISPATCH="$tmp/hypr-dispatch"
+	[[ $("$root/bin/wispr-flow" --status) == $'Electron principal: 1\nHelper: 1' ]]
+	if "$root/bin/wispr-flow" --flow-bar invalid 2>/dev/null; then
+		printf 'ERROR: --flow-bar debe rechazar un valor invalido.\n' >&2
+		exit 1
+	fi
+	kill -0 "$electron_pid" "$helper_pid"
+	"$root/bin/wispr-flow" --hide
+	[[ ! -e $WISPR_TEST_HYPR_DISPATCH ]]
+	if WISPR_TEST_OWN_PID="$electron_pid" "$root/bin/wispr-flow" --hide 2>/dev/null; then
+		printf 'ERROR: --hide debe propagar un fallo de hyprctl.\n' >&2
+		exit 1
+	fi
+	grep -qF 'address:0x123' "$WISPR_TEST_HYPR_DISPATCH"
+	"$root/bin/wispr-flow" --stop
+	[[ $("$root/bin/wispr-flow" --status) == $'Electron principal: 0\nHelper: 0' ]]
+	kill -0 "$foreign_pid"
+)
 
 TMPDIR="$tmp" WISPR_TEST_OUTPUT="$tmp/electron.out" HOME="$tmp/home" \
 	WISPR_FLOW_INSTALL_ROOT="$tmp/app" WISPR_FLOW_BACKEND=auto WISPR_USE_WAYLAND=1 \
@@ -463,6 +515,71 @@ TMPDIR="$tmp" WISPR_TEST_OUTPUT="$tmp/electron-wayland.out" HOME="$tmp/home" \
 	WISPR_FLOW_INSTALL_ROOT="$tmp/app" "$root/bin/wispr-flow"
 grep -qxF 'wayland=1' "$tmp/electron-wayland.out"
 grep -qF -- '--wayland-test' "$tmp/electron-wayland.out"
+
+env -u XDG_CURRENT_DESKTOP TMPDIR="$tmp" WISPR_TEST_OUTPUT="$tmp/electron-hypr-env.out" \
+	HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" HYPRLAND_INSTANCE_SIGNATURE=test \
+	WAYLAND_DISPLAY=wayland-test WISPR_FLOW_INSTALL_ROOT="$tmp/app" "$root/bin/wispr-flow"
+grep -qxF 'wayland=1' "$tmp/electron-hypr-env.out"
+
+mkdir -p "$tmp/legacy-config/Wispr Flow"
+legacy="$tmp/legacy-config/Wispr Flow/config.json"
+cat > "$legacy" <<'EOF'
+{
+  "prefs": {
+    "user": {
+      "shortcuts": {
+        "-1+64": "ptt",
+        "-1+32": "popo",
+        "-1+162": "lens",
+        "-1+162+86": "paste_last_text",
+        "-1+162+67": "copy_last_text",
+        "-1+77": "open_meeting_recorder",
+        "160+162": "custom",
+        "162+85": "lens"
+      },
+      "modifierShortcut": "9"
+    },
+    "cache": {
+      "splitKeybinds": [
+        {"shortcut": [-1,64], "value": "ptt"},
+        {"shortcut": [-1,162], "value": "lens"},
+        {"shortcut": [-1,162,67], "value": "copy_last_text"},
+        {"shortcut": [160,162], "value": "custom"},
+        {"shortcut": [162,85], "value": "lens"},
+        {"shortcut": [162,90], "value": "undo"}
+      ]
+    }
+  }
+}
+EOF
+if XDG_CONFIG_HOME="$tmp/legacy-config" "$root/bin/wispr-flow-configure" check; then
+	printf 'ERROR: check acepto un atajo PTT que contiene -1.\n' >&2
+	exit 1
+fi
+TMPDIR="$tmp" WISPR_TEST_OUTPUT="$tmp/electron-migrated.out" HOME="$tmp/home" \
+	XDG_CONFIG_HOME="$tmp/legacy-config" WISPR_FLOW_INSTALL_ROOT="$tmp/app" \
+	"$root/bin/wispr-flow"
+XDG_CONFIG_HOME="$tmp/legacy-config" "$root/bin/wispr-flow-configure" check
+jq -e '
+	.prefs.user as $user | $user.shortcuts as $keys |
+	$keys == {
+		"161+162": "ptt",
+		"160+162": "custom",
+		"162+85": "lens",
+		"162+32+91": "popo",
+		"160+164+90": "paste_last_text",
+		"160+164+88": "copy_last_text",
+		"164+77+91": "open_meeting_recorder"
+	} and $user.modifierShortcut == "164" and
+	(.prefs.cache.splitKeybinds |
+		any(.value == "copy_last_text" and .shortcut == [160,164,88]) and
+		any(.value == "lens" and .shortcut == [162,85]) and
+		any(.value == "undo" and .shortcut == [162,90]) and
+		all(.shortcut[]; . > 0))
+' "$legacy" >/dev/null
+cp "$legacy" "$tmp/legacy-config.expected"
+XDG_CONFIG_HOME="$tmp/legacy-config" "$root/bin/wispr-flow-configure" migrate-shortcuts
+cmp -s "$legacy" "$tmp/legacy-config.expected"
 
 TMPDIR="$tmp" WISPR_TEST_OUTPUT="$tmp/electron-transient.out" HOME="$tmp/home" \
 	XDG_CONFIG_HOME="$tmp/config" XDG_CURRENT_DESKTOP=Hyprland WAYLAND_DISPLAY=wayland-test \

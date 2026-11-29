@@ -32,24 +32,42 @@ fi
 # shellcheck source=/dev/null
 source "$app_dir/launcher-common.sh"
 
+process_uses_executable() {
+	local pid="$1" target="$2" exe
+	[[ $pid =~ ^[0-9]+$ && -O /proc/$pid && -L /proc/$pid/exe ]] || return 1
+	exe="$(readlink -- "/proc/$pid/exe" 2>/dev/null)" || return 1
+	# pacman may replace the inode while a process still has it open.
+	[[ $exe == "$target" || $exe == "$target (deleted)" ]]
+}
+
 exact_pids() {
-	local target proc pid exe
-	target="$(readlink -f "$1")"
+	local target proc pid
+	target="$(readlink -f "$1")" || return 1
 	for proc in /proc/[0-9]*; do
-		[[ -e $proc/exe ]] || continue
-		exe="$(readlink -f "$proc/exe" 2>/dev/null)" || continue
-		[[ $exe == "$target" ]] || continue
 		pid="${proc##*/}"
-		printf '%s\n' "$pid"
+		if process_uses_executable "$pid" "$target"; then
+			printf '%s\n' "$pid"
+		fi
 	done
 }
 
+is_main_electron() {
+	local pid="$1" arg
+	local -a args
+	mapfile -d '' -t args 2>/dev/null < "/proc/$pid/cmdline" || return 1
+	(("${#args[@]}")) || return 1
+	for arg in "${args[@]:1}"; do
+		[[ $arg == --type=* ]] && return 1
+	done
+	return 0
+}
+
 main_electron_pids() {
-	local pid args
+	local pid
 	while read -r pid; do
-		[[ -n $pid && -r /proc/$pid/cmdline ]] || continue
-		args="$(tr '\0' ' ' < "/proc/$pid/cmdline")"
-		[[ $args == *'--type='* ]] || printf '%s\n' "$pid"
+		if is_main_electron "$pid"; then
+			printf '%s\n' "$pid"
+		fi
 	done < <(exact_pids "$electron_bin")
 }
 
@@ -71,10 +89,12 @@ wait_for_exit() {
 }
 
 signal_exact() {
-	local target="$1" signal="$2" pid
+	local target signal="$2" pid
+	target="$(readlink -f "$1")" || return 1
 	while read -r pid; do
-		[[ -n $pid ]] || continue
-		kill -s "$signal" "$pid" 2>/dev/null || true
+		if process_uses_executable "$pid" "$target"; then
+			kill -s "$signal" "$pid" 2>/dev/null || true
+		fi
 	done < <(exact_pids "$target")
 }
 
@@ -132,15 +152,24 @@ require_hyprland() {
 }
 
 hub_address() {
-	hyprctl clients -j | jq -r '
-		[.[] | select(
+	local target address pid
+	target="$(readlink -f "$electron_bin")" || return 1
+	while IFS=$'\t' read -r address pid; do
+		[[ $address =~ ^0x[[:xdigit:]]+$ ]] || continue
+		if process_uses_executable "$pid" "$target" && is_main_electron "$pid"; then
+			printf '%s\n' "$address"
+			return 0
+		fi
+	done < <(hyprctl clients -j | jq -r '
+		.[] | select(
 			(.class // "") == "wispr-flow" and
 			((.title // "") == "Hub" or (.title // "") == "Flow Hub" or
 			 (.title // "") == "Wispr Flow" or
 			 (.initialTitle // "") == "Hub" or (.initialTitle // "") == "Flow Hub" or
 			 (.initialTitle // "") == "Wispr Flow")
-		)] | .[0].address // empty
-	'
+		) | [.address, .pid] | @tsv
+	')
+	return 0
 }
 
 wait_for_hub() {
@@ -321,7 +350,10 @@ case "${1:-}" in
 		exec "$configurer" fix-shortcut
 		;;
 	--flow-bar)
-		[[ $# -eq 2 ]] || { printf 'Uso: wispr-flow --flow-bar on|off\n' >&2; exit 2; }
+		if [[ $# -ne 2 || ( $2 != on && $2 != off ) ]]; then
+			printf 'Uso: wispr-flow --flow-bar on|off\n' >&2
+			exit 2
+		fi
 		was_running=false
 		if has_exact_process "$electron_bin"; then
 			was_running=true
@@ -329,8 +361,11 @@ case "${1:-}" in
 		fi
 		"$configurer" flow-bar "$2" || exit 1
 		if $was_running; then
-			setsid -f "$0" --background >/dev/null 2>&1
-			printf 'Wispr Flow reiniciado en segundo plano.\n'
+			if is_hyprland_session; then
+				"$0" --background || exit 1
+			else
+				setsid -f "$0" >/dev/null 2>&1 || exit 1
+			fi
 		fi
 		exit 0
 		;;
@@ -410,6 +445,11 @@ setup_electron_env
 cleanup_stale_lock
 detect_display_backend
 
+if [[ ${1:-} != --quit-app && -f $config_file && -x $configurer ]] \
+		&& ! has_exact_process "$electron_bin"; then
+	"$configurer" migrate-shortcuts || printf 'AVISO: no se pudieron migrar los atajos de Wispr Flow.\n' >&2
+fi
+
 force_xwayland=false
 backend="${WISPR_FLOW_BACKEND:-}"
 
@@ -425,7 +465,7 @@ fi
 # invisible y dejaba una superficie que capturaba clics) y escala con el
 # monitor. WISPR_FLOW_TRANSIENT_STATUS_WINDOW=0 lo oculta por completo.
 if [[ ${WISPR_FLOW_HIDE_STATUS_WINDOW:-0} == 1 ]] \
-		&& [[ ${XDG_CURRENT_DESKTOP,,} == *hyprland* ]] \
+		&& is_hyprland_session \
 		&& [[ -z ${WISPR_FLOW_TRANSIENT_STATUS_WINDOW+x} ]]; then
 	export WISPR_FLOW_TRANSIENT_STATUS_WINDOW=1
 fi
@@ -440,8 +480,7 @@ elif [[ ${WISPR_FLOW_NATIVE_WAYLAND:-0} == 1 ]]; then
 	backend='wayland'
 elif [[ -z $backend && ${WISPR_USE_WAYLAND:-0} == 1 ]]; then
 	backend='wayland'
-elif [[ -z $backend && -n ${WAYLAND_DISPLAY:-} \
-		&& ${XDG_CURRENT_DESKTOP,,} == *hyprland* ]]; then
+elif [[ -z $backend && -n ${WAYLAND_DISPLAY:-} ]] && is_hyprland_session; then
 	# Flow Hub and the transient dictation indicator render correctly on
 	# native Wayland and scale with the monitor. Only a persistent Flow Bar
 	# needs XWayland for the Electron click-through path.

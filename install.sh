@@ -20,6 +20,13 @@ readonly INSTALL_MARKER_VALUE='whsprflow-arch-v1'
 readonly SQLITE_NAME='node_sqlite3-x86_64.node'
 readonly SQLITE_URL="https://github.com/wispr-flow-linux/native-modules/releases/download/native-v1/${SQLITE_NAME}"
 readonly SQLITE_SHA256='c9bd0419f77efb3b5d3a691fda04e265f740ad8dc195f0b56003cdeac92e9a34'
+readonly ONNX_VERSION='1.31.1'
+readonly ONNX_TAR="onnxruntime-node-${ONNX_VERSION}.tgz"
+readonly ONNX_URL="https://registry.npmjs.org/onnxruntime-node/-/${ONNX_TAR}"
+readonly ONNX_SHA256='d7a3de2b1bba92614abc74af909cc0ba4f4dd5347735418794edeb58cfef2d22'
+readonly ONNX_NOTICES="onnxruntime-${ONNX_VERSION}-cp312-cp312-manylinux_2_28_x86_64.whl"
+readonly ONNX_NOTICES_URL="https://files.pythonhosted.org/packages/eb/27/c6a823bac55b2977bea2027c3ec9393a2c1002cb9a09eb40354563e02730/${ONNX_NOTICES}"
+readonly ONNX_NOTICES_SHA256='1f3dea47f2f0e5117c2404cea7d21fd253ae7836a3bf167a501cdfbb2600d536'
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/whsprflow-arch"
@@ -114,6 +121,7 @@ if $system_install; then
 	validate_install_root "$install_root" "$bin_target" true
 else
 	install_root="${WISPR_FLOW_INSTALL_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/whsprflow-arch/app}"
+	[[ ! -L ${install_root%/} ]] || die "Ruta de instalacion insegura: $install_root"
 	install_root="$(realpath -m -- "$install_root")"
 	bin_target="${HOME}/.local/bin/wispr-flow"
 	package_type='user'
@@ -134,7 +142,7 @@ if $system_setup; then
 		libsecret nodejs nss python unzip wl-clipboard xdg-utils xorg-xwayland
 fi
 
-for cmd in asar curl file git jq node python3 sha256sum unzip xdg-mime; do
+for cmd in asar curl file flock git jq node python3 sha256sum tar unzip xdg-mime; do
 	have "$cmd" || die "Falta '$cmd'. Instala las dependencias o no uses --no-system-setup."
 done
 [[ -x /usr/bin/asar ]] \
@@ -142,7 +150,19 @@ done
 
 mkdir -p "$cache_dir"
 work_dir="$(mktemp -d "$cache_dir/build.XXXXXX")"
-trap 'rm -rf "$work_dir"' EXIT
+install_stage=''
+install_as=()
+$system_install && install_as=(sudo)
+cleanup() {
+	if [[ -n $install_stage ]]; then
+		"${install_as[@]}" rm -rf -- "$install_stage" \
+			|| printf 'AVISO: no se pudo limpiar %s\n' "$install_stage" >&2
+	fi
+	rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
 
 nupkg="$cache_dir/$NUPKG_NAME"
 electron_zip="$cache_dir/$ELECTRON_NAME"
@@ -153,6 +173,8 @@ info 'Descargando y verificando artefactos'
 download "$NUPKG_URL" "$nupkg" "$NUPKG_SHA256"
 download "$ELECTRON_URL" "$electron_zip" "$ELECTRON_SHA256"
 download "$SQLITE_URL" "$sqlite_bin" "$SQLITE_SHA256"
+download "$ONNX_URL" "$cache_dir/$ONNX_TAR" "$ONNX_SHA256"
+download "$ONNX_NOTICES_URL" "$cache_dir/$ONNX_NOTICES" "$ONNX_NOTICES_SHA256"
 
 sha_ok "$helper_bin" "$HELPER_SHA256" \
 	|| die 'El helper Linux parcheado incluido no coincide con su SHA-256 fijado.'
@@ -172,6 +194,8 @@ info 'Ensamblando el runtime Linux aislado'
 	--nupkg "$nupkg" \
 	--electron-zip "$electron_zip" \
 	--sqlite "$sqlite_bin" \
+	--onnx-tar "$cache_dir/$ONNX_TAR" \
+	--onnx-notices "$cache_dir/$ONNX_NOTICES" \
 	--helper "$helper_bin" \
 	--port-dir "$work_dir/port" \
 	--output-dir "$work_dir/runtime" \
@@ -181,37 +205,30 @@ mkdir -p "$work_dir/stage/usr/lib"
 mv "$work_dir/runtime" "$work_dir/stage/usr/lib/wispr-flow"
 printf '%s\n' "$INSTALL_MARKER_VALUE" > "$work_dir/stage/$INSTALL_MARKER"
 
+info "Instalando en $install_root"
+install_parent="$(dirname -- "$install_root")"
+"${install_as[@]}" mkdir -p -- "$install_parent" "$(dirname -- "$bin_target")"
+exec {install_lock}< "$install_parent"
+flock -x "$install_lock"
+validate_install_root "$install_root" "$bin_target" "${allow_legacy:-true}"
+install_stage="$("${install_as[@]}" mktemp -d "$install_parent/.whsprflow-stage.XXXXXX")"
+"${install_as[@]}" cp -a --no-preserve=ownership -- "$work_dir/stage" "$install_stage/app"
 if $system_install; then
-	stop_existing_install "$install_root"
-	info "Instalando en $install_root"
-	sudo rm -rf "${install_root}.new"
-	sudo cp -a "$work_dir/stage" "${install_root}.new"
-	sudo chown -R root:root "${install_root}.new"
-	sudo chmod 4755 "${install_root}.new/usr/lib/wispr-flow/chrome-sandbox"
-	if [[ -d $install_root ]]; then
-		sudo rm -rf "${install_root}.old"
-		sudo mv "$install_root" "${install_root}.old"
-	fi
-	sudo mv "${install_root}.new" "$install_root"
-	sudo rm -rf "${install_root}.old"
-	sudo install -m 0755 "$script_dir/bin/wispr-flow" "$bin_target"
-else
-	stop_existing_install "$install_root"
-	info "Instalando en $install_root"
-	mkdir -p "$(dirname "$install_root")" "$(dirname "$bin_target")"
-	rm -rf "${install_root}.new"
-	cp -a "$work_dir/stage" "${install_root}.new"
-	rm -rf "$install_root"
-	mv "${install_root}.new" "$install_root"
-	install -m 0755 "$script_dir/bin/wispr-flow" "$bin_target"
+	sudo chmod 4755 "$install_stage/app/usr/lib/wispr-flow/chrome-sandbox"
 fi
 
-configurer_target="$(dirname "$bin_target")/wispr-flow-configure"
-if $system_install; then
-	sudo install -m 0755 "$script_dir/bin/wispr-flow-configure" "$configurer_target"
+stop_existing_install "$install_root"
+if [[ -d $install_root ]]; then
+	# Both directories are on the same filesystem. If exchange fails, the
+	# existing runtime stays in place and cleanup removes only our staging.
+	"${install_as[@]}" mv --exchange --no-copy -T -- "$install_stage/app" "$install_root"
 else
-	install -m 0755 "$script_dir/bin/wispr-flow-configure" "$configurer_target"
+	"${install_as[@]}" mv -T -- "$install_stage/app" "$install_root"
 fi
+configurer_target="$(dirname "$bin_target")/wispr-flow-configure"
+"${install_as[@]}" install -m 0755 "$script_dir/bin/wispr-flow" "$bin_target"
+"${install_as[@]}" install -m 0755 "$script_dir/bin/wispr-flow-configure" "$configurer_target"
+exec {install_lock}<&-
 
 info 'Registrando la aplicacion y el callback wispr-flow:'
 applications_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"

@@ -24,7 +24,7 @@ class PatchFallbacks(unittest.TestCase):
         for title in ("Hub", "Flow Hub", "Wispr Flow"):
             for field in ("title", "initialTitle"):
                 clients = unrelated + [
-                    {"class": "wispr-flow", field: title, "address": "hub"}
+                    {"class": "wispr-flow", field: title, "address": "0x123", "pid": 321}
                 ]
                 result = subprocess.run(
                     ["jq", "-r", query],
@@ -33,7 +33,7 @@ class PatchFallbacks(unittest.TestCase):
                     capture_output=True,
                     text=True,
                 )
-                self.assertEqual(result.stdout.strip(), "hub")
+                self.assertEqual(result.stdout.strip(), "0x123\t321")
         result = subprocess.run(
             ["jq", "-r", query],
             input=json.dumps(unrelated),

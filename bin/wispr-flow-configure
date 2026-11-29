@@ -20,6 +20,7 @@ lua_autostart_start='-- >>> whsprflow-arch autostart >>>'
 lua_autostart_end='-- <<< whsprflow-arch autostart <<<'
 rules_owner='# Managed by whsprflow-arch. Only the real Flow Hub is affected.'
 rules_owner_lua='-- Managed by whsprflow-arch. Only the real Flow Hub is affected.'
+ptt_pattern='^[1-9][0-9]*(\+[1-9][0-9]*)*$'
 
 die() {
 	printf 'ERROR: %s\n' "$*" >&2
@@ -30,37 +31,73 @@ have_jq() {
 	command -v jq >/dev/null 2>&1 || die "Falta 'jq'."
 }
 
-rewrite_config() {
-	local hide_bar="$1" reset_shortcut="${2:-false}"
+rewrite_config() (
+	local hide_bar="$1" mode="${2:-bootstrap}" tmp lock
 	have_jq
+	[[ $mode != migrate || -f $config_file ]] || return 0
 	mkdir -p "$config_dir"
+	exec {lock}< "$config_dir"
+	flock -x "$lock"
 	umask 077
-	local tmp
 	tmp="$(mktemp "$config_dir/config.json.XXXXXX")"
+	trap 'rm -f -- "$tmp"' EXIT
 	if [[ -f $config_file ]]; then
-		jq --arg hide "$hide_bar" --arg reset "$reset_shortcut" '
+		jq --arg hide "$hide_bar" --arg mode "$mode" --arg ptt_pattern "$ptt_pattern" '
+			def codes: split("+") | map(tonumber);
+			. as $original |
+			if $mode == "migrate" and (.prefs.user.shortcuts | type) != "object" then empty else . end |
 			.prefs = (.prefs // {}) |
 			.prefs.cache = (.prefs.cache // {}) |
 			.prefs.user = (.prefs.user // {}) |
-			(
-				if $reset == "true" then "160+162"
-				else (
-					[.prefs.user.shortcuts // {} | to_entries[] |
-						select(.value == "ptt" and (.key | test("^-?[0-9]+(\\+-?[0-9]+)+$")))] |
-					.[0].key // "160+162"
-				)
+			.prefs.user.shortcuts //= {} |
+			.prefs.cache.splitKeybinds //= [] |
+			[
+				["-1+32", "162+32+91", "popo"],
+				["-1+162", "162+164+91", "lens"],
+				["-1+162+86", "160+164+90", "paste_last_text"],
+				["-1+162+67", "160+164+88", "copy_last_text"],
+				["-1+77", "164+77+91", "open_meeting_recorder"]
+			] as $legacy |
+			if .prefs.user.modifierShortcut == "9" and
+				all($legacy[]; . as [$old, $new, $action] | $original.prefs.user.shortcuts[$old] == $action)
+			then .prefs.user.modifierShortcut = "164" else . end |
+			reduce $legacy[] as [$old, $new, $action] (.;
+				if .prefs.user.shortcuts[$old] != $action then .
+				else
+					(.prefs.user.shortcuts | to_entries |
+						any(.key != $old and .value == $action and (.key | test($ptt_pattern)))) as $hasCustom |
+					if ($hasCustom | not) and .prefs.user.shortcuts[$new] != null then .
+					else
+						($old | codes) as $oldCodes |
+						del(.prefs.user.shortcuts[$old]) |
+						.prefs.cache.splitKeybinds |= map(select(.value != $action or .shortcut != $oldCodes)) |
+						if $hasCustom then . else
+							.prefs.user.shortcuts[$new] = $action |
+							.prefs.cache.splitKeybinds += [{shortcut: ($new | codes), value: $action}]
+						end
+					end
 				end
-			) as $pttKey |
-			($pttKey | split("+") | map(tonumber)) as $pttCodes |
-			.prefs.user.shortcuts = (
-				((.prefs.user.shortcuts // {}) | with_entries(select(.value != "ptt")))
-				+ {($pttKey): "ptt"}
 			) |
-			.prefs.cache.splitKeybinds = (
-				((.prefs.cache.splitKeybinds // []) | map(select(.value != "ptt")))
-				+ [{"shortcut": $pttCodes, "value": "ptt"}]
-			) |
-			if $hide == "true" then .prefs.user.hideFlowBarPermanently = true else . end
+			(.prefs.user.shortcuts | to_entries | map(select(.value == "ptt"))) as $ptt |
+			if $mode == "migrate" and ($ptt | length) == 0 then .
+			else
+				.prefs.user.shortcuts as $shortcuts |
+				([$ptt[] | select(.key | test($ptt_pattern))][0].key) as $validPtt |
+				(first("160+162", "161+162", "160+163", "161+163" |
+					select($shortcuts[.] == null or $shortcuts[.] == "ptt")) // null) as $defaultPtt |
+				(if $mode == "reset" then $defaultPtt else $validPtt // $defaultPtt end) as $pttKey |
+				if $pttKey == null then error("No hay un atajo Ctrl+Shift libre para PTT.")
+				else
+					($pttKey | codes) as $pttCodes |
+					.prefs.user.shortcuts |= (with_entries(select(.value != "ptt")) + {($pttKey): "ptt"}) |
+					if [.prefs.cache.splitKeybinds[] | select(.value == "ptt") | .shortcut] == [$pttCodes] then .
+					else .prefs.cache.splitKeybinds |= (
+						map(select(.value != "ptt")) + [{shortcut: $pttCodes, value: "ptt"}]
+					) end
+				end
+			end |
+			if $hide == "true" then .prefs.user.hideFlowBarPermanently = true else . end |
+			if . == $original then empty else . end
 		' "$config_file" > "$tmp"
 	else
 		jq -n --arg hide "$hide_bar" '
@@ -77,9 +114,8 @@ rewrite_config() {
 			}
 		' > "$tmp"
 	fi
-	mv "$tmp" "$config_file"
-	chmod 0600 "$config_file"
-}
+	[[ ! -s $tmp ]] || mv -T -- "$tmp" "$config_file"
+)
 
 ptt_shortcut() {
 	jq -r '[.prefs.user.shortcuts // {} | to_entries[] | select(.value == "ptt")] | .[0].key // empty' "$config_file"
@@ -340,8 +376,11 @@ case "${1:-}" in
 		fi
 		;;
 	fix-shortcut)
-		rewrite_config false true
+		rewrite_config false reset
 		printf 'Atajo PTT reparado: Ctrl+Shift. Reinicia Wispr Flow.\n'
+		;;
+	migrate-shortcuts)
+		rewrite_config false migrate
 		;;
 	flow-bar)
 		have_jq
@@ -360,12 +399,13 @@ case "${1:-}" in
 		;;
 	check)
 		have_jq
-		if [[ -f $config_file ]] && jq -e '
+		if [[ -f $config_file ]] && jq -e --arg ptt_pattern "$ptt_pattern" '
 			[.prefs.user.shortcuts // {} | to_entries[] |
-				select(.value == "ptt" and (.key | test("^-?[0-9]+(\\+-?[0-9]+)+$")))] as $keys |
-			($keys[0].key | split("+") | map(tonumber)) as $codes |
+				select(.value == "ptt")] as $keys |
 			($keys | length) == 1 and
-			(.prefs.cache.splitKeybinds // [] | any(.value == "ptt" and .shortcut == $codes))
+			($keys[0].key | test($ptt_pattern)) and
+			(($keys[0].key | split("+") | map(tonumber)) as $codes |
+				[.prefs.cache.splitKeybinds[]? | select(.value == "ptt") | .shortcut] == [$codes])
 		' "$config_file" >/dev/null; then
 			key="$(ptt_shortcut)"
 			printf '[PASS] Atajo PTT Linux: %s\n' "$(shortcut_label "$key")"

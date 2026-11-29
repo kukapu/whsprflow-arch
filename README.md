@@ -57,6 +57,8 @@ siguen siendo propios de cada usuario y equipo.
 repara una configuracion Linux valida, oculta Flow Bar en Hyprland, registra el
 callback `wispr-flow:` con `xdg-mime` cuando esta disponible e instala solamente
 en Hyprland las reglas gestionadas del compositor.
+El primer arranque tras actualizar corrige los atajos macOS heredados que no
+tienen equivalente de tecla en Linux y conserva los atajos personalizados.
 
 El paquete AUR existente `wispr-flow-appimage` tambien proporciona y entra en
 conflicto con `wispr-flow`. Por ello no puede instalarse a la vez que
@@ -190,7 +192,8 @@ pedira `sudo` solamente para las operaciones que lo necesitan.
 
 La construccion esta separada de la instalacion del sistema.
 `scripts/assemble-app.sh` recibe mediante flags explicitos el NUPKG, Electron,
-SQLite, el helper y un checkout local del port; usa el comando `asar` del
+SQLite, el helper, el tarball nativo de ONNX Runtime, el wheel que aporta sus
+licencias y un checkout local del port. Usa el comando `asar` del
 sistema y publica solamente un runtime directo ya verificado (`wispr-flow`,
 `resources`, etc.). No descarga artefactos, no clona repositorios, no usa
 `sudo`/`pacman` ni escribe en el HOME real. El directorio de salida no puede
@@ -198,7 +201,9 @@ existir previamente.
 
 `install.sh` sigue verificando y obteniendo los inputs fijados, llama a ese
 ensamblador con `/usr/bin/asar` y despues integra el runtime bajo el layout
-existente `usr/lib/wispr-flow`. Por tanto, el ensamblado reutilizable necesita
+existente `usr/lib/wispr-flow`. Una actualizacion prepara el runtime junto al
+destino y reemplaza el anterior mediante una operacion atomica del sistema de
+archivos. El ensamblado reutilizable necesita
 el paquete Arch `asar`; ya no descarga una copia temporal con un gestor de
 paquetes JavaScript.
 
