@@ -49,14 +49,14 @@ depends=(
   'xdg-utils'
   'xorg-xwayland'
 )
-makedepends=('asar' 'perl' 'python' 'unzip')
+makedepends=('asar' 'python' 'unzip')
 optdepends=('uwsm: managed Hyprland autostart with wispr-flow --autostart')
 provides=("wispr-flow=${pkgver}")
 conflicts=('wispr-flow')
 options=('!strip' '!debug')
 install=wispr-flow-hyprland.install
 
-_support_commit='f7b6d22485c95a0984337a9fc553fad3dcf14168'
+_support_commit='441ca9540ac60edb48f0bc0d7fa72f1a3553a785'
 _port_commit='ed9d3460abafe7b1a070cdf64ae249bec505b098'
 _electron_version='43.8.13'
 _nupkg="WisprFlow-${pkgver}-full.nupkg"
@@ -74,7 +74,7 @@ source=(
 )
 noextract=("${_nupkg}" "${_electron_zip}")
 sha256sums=(
-  '4b302b12fdddb54a11cde6657fd29434514a78d90655aa84ed0b1ca1d2d258e4'
+  '868326f2f5fe72ff16487aeba4b5a4c69ee904f00af4274ca213a54f1123e09c'
   'e13538472b04117b60e9f5f4c8a62e14f2d399700428fcc84468a633b8146c1f'
   '2e4f495037930663b19edad4e920b833443e387ee203de896d8df8d98864253c'
   'eeffe4c07910744a3548adf718e54a8275c067c66d734901788967466830ad11'
@@ -118,7 +118,10 @@ check() {
     "$sqlite" | sha256sum -c -
 
   /usr/bin/asar list "$app_asar" > "$asar_files"
-  ! grep -qE 'crypt32-|[.]orig$' "$asar_files"
+  if grep -qE 'crypt32-|[.]orig$' "$asar_files"; then
+    printf 'El ASAR contiene modulos crypt32 o copias de los parches.\n' >&2
+    return 1
+  fi
   rm -rf -- "$check_app"
   /usr/bin/asar extract "$app_asar" "$check_app"
   [[ $(node -e 'process.stdout.write(require(process.argv[1]).version)' \
@@ -126,6 +129,8 @@ check() {
   local main_bundle="$check_app/.webpack/main/index.js"
   local marker
   for marker in \
+    WISPR_LINUX_DEEPLINK_QUEUE \
+    WISPR_LINUX_WARM_DEEPLINK \
     WISPR_LINUX_HIDE_STATUS_WINDOW_SHOW \
     WISPR_LINUX_HIDE_STATUS_WINDOW_DICTATION \
     WISPR_LINUX_LOCAL_START_SOUND \
