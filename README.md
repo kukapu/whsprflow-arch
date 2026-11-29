@@ -1,6 +1,6 @@
 # Wispr Flow en Arch Linux / Hyprland
 
-Este proyecto construye **Wispr Flow 1.6.957** para Linux a partir del paquete
+Este proyecto construye **Wispr Flow 1.6.1655** para Linux a partir del paquete
 oficial de Windows. No es una reimplementacion de Whisper ni usa Wine: conserva
 el cliente Electron, el login, la cuenta Pro y los servicios cloud de Wispr, y
 sustituye solo la integracion Win32 por un helper Linux de codigo abierto.
@@ -34,10 +34,9 @@ integracion automatica soporta tanto `hyprland.conf` como la entrada Lua
 
 ### Ruta 2: AUR
 
-La receta publicada en `packaging/aur/` corresponde a **1.6.957-1** y fija el
-soporte al commit `e1a7ce49e5ff1fe965415fd81f5239c467e3667f`, verificado con
-la instalacion local. El paquete incluye la deteccion del nuevo titulo
-`Wispr Flow` en Hyprland y conserva la limitacion de interaccion del indicador.
+La receta de `packaging/aur/` construye **1.6.1655-1**. Usa las mismas fuentes
+y el mismo ensamblador que `install.sh`, con Electron **43.8.13**. La
+instalacion de sistema incluye `chrome-sandbox` con permisos SUID.
 
 El paquete `wispr-flow-hyprland` esta publicado en
 <https://aur.archlinux.org/packages/wispr-flow-hyprland>. En una instalacion
@@ -164,8 +163,8 @@ pedira `sudo` solamente para las operaciones que lo necesitan.
 
    - instala las dependencias de Arch, incluidos `asar`, XWayland y
      `wl-clipboard`;
-   - descarga el cliente oficial de Wispr Flow `1.6.957`;
-   - descarga Electron Linux `42.3.0`;
+   - descarga el cliente oficial de Wispr Flow `1.6.1655`;
+   - descarga Electron Linux `43.8.13`;
    - usa el helper Linux abierto `0.1.2`, parcheado desde el commit fijado;
    - descarga el modulo SQLite Linux compatible;
    - comprueba el SHA-256 y la arquitectura de cada binario;
@@ -206,7 +205,7 @@ paquetes JavaScript.
 
    ```text
    ==> Instalacion terminada
-   Version:      1.6.957
+   Version:      1.6.1655
    Tipo:         system
    Ejecutable:   /usr/local/bin/wispr-flow
    ```
@@ -230,7 +229,7 @@ comprueba especialmente estas lineas:
 - `/dev/uinput` debe ser escribible;
 - al menos un dispositivo de teclado debe ser legible;
 - el helper Linux debe arrancar correctamente;
-- Electron debe indicar la version `42.3.0`;
+- Electron debe indicar la version `43.8.13`;
 - el callback `wispr-flow:` debe aparecer registrado;
 - el atajo PTT debe aparecer como `Ctrl+Shift`.
 
@@ -267,7 +266,7 @@ El perfil, la sesion y las preferencias se guardan en
 
 ## Hyprland y segundo plano
 
-Electron 42 no implementa `setIgnoreMouseEvents()` en Wayland nativo, pero eso
+Electron no implementa `setIgnoreMouseEvents()` en Wayland nativo, pero eso
 solo afecta a la Flow Bar persistente. Con Flow Bar desactivada, el default en
 Hyprland es Wayland nativo con el indicador de grabacion como ventana
 transitoria: aparece al dictar, se desmapea en `Idle`, `Error` o `Dismissed`
@@ -282,7 +281,7 @@ WISPR_FLOW_TRANSIENT_STATUS_WINDOW=0 wispr-flow
 ```
 
 El indicador transitorio conserva el click-through original de la app
-(`setIgnoreMouseEvents` de Electron 42; su `forward` solo funciona en X11, por
+(`setIgnoreMouseEvents` de Electron; su `forward` solo funciona en X11, por
 lo que los botones del menu no responden en Wayland nativo). Se puede ajustar
 su geometria con variables de entorno: `WISPR_FLOW_STATUS_ZOOM` (escala, por
 defecto `1.45`), `WISPR_FLOW_STATUS_Y` (fraccion de altura de pantalla para
@@ -381,7 +380,12 @@ La instalacion de usuario sin sandbox SUID esta disponible solo como fallback:
 ./install.sh --user
 ```
 
+El cliente de Wispr desactiva el sandbox de Electron en algunos renderers,
+incluido el del Hub. La instalacion de sistema permite usarlo en los procesos
+que lo solicitan.
+
 La instalacion conserva `~/.config/Wispr Flow/`, incluidas sesion y preferencias.
+El cliente guarda su base de datos en `~/Library/Application Support/Wispr Flow/`.
 No compartas ese directorio ni `~/.cache/wispr-flow/launcher.log`: pueden contener
 informacion privada de cuenta, aplicaciones usadas o dictados.
 
@@ -400,6 +404,24 @@ por seguridad. Tras retirar una membresia debes cerrar la sesion para que deje d
 estar activa en procesos ya iniciados.
 
 ## Verificacion
+
+La version **1.6.1655** utiliza Electron **43.8.13**, de la misma rama que
+el cliente de Windows. El ensamblador comprueba el callback por navegador,
+el arranque de una sola instancia y los parches del indicador de dictado
+antes de empaquetar el ASAR.
+
+El 29 de noviembre de 2026 se probo el arranque con un perfil temporal en
+Omarchy 4.5.0 y Hyprland 0.56.2. El Hub se abrio en Wayland nativo, el helper
+respondio, SQLite completo 188 migraciones y la segunda instancia cerro el Hub
+con `--quit-app`.
+
+Para revisar si hay una nueva version, consulta el
+[manifiesto de Windows](https://dl.wisprflow.com/wispr-flow/win32/latest.json).
+El [indice de paquetes](https://dl.wisprflow.com/wispr-flow/win32/x64/RELEASES)
+identifica el `.nupkg` equivalente. Fija el SHA-256 del paquete oficial y
+ejecuta `tests/smoke.sh` y `makepkg --noconfirm` antes de publicar la receta.
+
+### Verificaciones anteriores
 
 La actualizacion 1.6.957 adapta el resolver extraido del helper, el entorno
 del proceso, la ventana de reuniones y los puntos de insercion del indicador

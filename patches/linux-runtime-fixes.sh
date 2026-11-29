@@ -12,436 +12,203 @@ import sys
 
 path = pathlib.Path(sys.argv[1])
 source = path.read_text(encoding="utf-8", errors="surrogateescape")
-show_marker = "WISPR_LINUX_HIDE_STATUS_WINDOW_SHOW"
-dictation_marker = "WISPR_LINUX_HIDE_STATUS_WINDOW_DICTATION"
-start_sound_marker = "WISPR_LINUX_LOCAL_START_SOUND"
-stop_sound_marker = "WISPR_LINUX_LOCAL_STOP_SOUND"
-compact_status_marker = "WISPR_LINUX_COMPACT_STATUS_WINDOW"
-transient_hide_marker = "WISPR_LINUX_TRANSIENT_STATUS_HIDE"
-status_zoom_marker = "WISPR_LINUX_STATUS_ZOOM"
-status_geometry_marker = "WISPR_LINUX_STATUS_GEOMETRY"
-status_interactive_marker = "WISPR_LINUX_STATUS_INTERACTIVE"
-status_hittest_marker = "WISPR_LINUX_STATUS_HITTEST"
-status_tour_marker = "WISPR_LINUX_STATUS_TOUR"
-
-markers = (
-    show_marker,
-    dictation_marker,
-    start_sound_marker,
-    stop_sound_marker,
-    compact_status_marker,
-    transient_hide_marker,
-    status_zoom_marker,
-    status_geometry_marker,
-    status_interactive_marker,
-    status_hittest_marker,
-    status_tour_marker,
-)
-markers_present = [marker in source for marker in markers]
-if all(markers_present):
-    print("Already patched (Status guards + local dictation sounds)")
+markers = {
+    "show": "HIDE_STATUS_WINDOW_SHOW",
+    "recover": "HIDE_STATUS_WINDOW_DICTATION",
+    "start": "LOCAL_START_SOUND",
+    "stop": "LOCAL_STOP_SOUND",
+    "size": "COMPACT_STATUS_WINDOW",
+    "hide": "TRANSIENT_STATUS_HIDE",
+    "zoom": "STATUS_ZOOM",
+    "position": "STATUS_GEOMETRY",
+    "click": "STATUS_INTERACTIVE",
+    "hit": "STATUS_HITTEST",
+    "tour": "STATUS_TOUR",
+}
+markers = {key: f"/*WISPR_LINUX_{value}*/" for key, value in markers.items()}
+present = [marker in source for marker in markers.values()]
+if all(present):
+    print("Already patched: Flow Status Indicator and dictation sounds")
     raise SystemExit(0)
-if any(markers_present):
+if any(present):
     raise SystemExit("ERROR: incomplete Flow Status Indicator patch detected")
 
-patched = source
 
-# Bundle flavour: Wispr 1.6.447 uses (0,ee.ui)/ke(O._W)/ne.RA/V.Bn/E.Y6 and
-# 570x480 status bounds; 1.6.774 renamed them to (0,ne.ui)/qe(O._W)/ie.RA/
-# K.Bn/_.Y6 with 586x512 bounds and factored the helper env into N().
-# 1.6.957 uses ie.RA/K.Bn/E.Y6, 614x512 bounds and a new status module.
-OLD_START_ANCHOR = '(0,ee.ui)(!0)})(e),ke(O._W.Listening),'
-NEW_START_ANCHOR = '(0,ne.ui)(!0)})(e),e===O.SB.BLE&&qe(O._W.Listening),'
-LATEST_START_ANCHOR = '(0,ne.ui)(!0)})(e),e===_.SB.BLE&&qe(_._W.Listening),'
-old_flavour = OLD_START_ANCHOR in patched
-new_flavour = NEW_START_ANCHOR in patched
-latest_flavour = LATEST_START_ANCHOR in patched
-if sum((old_flavour, new_flavour, latest_flavour)) != 1:
+def find(pattern, label, expected=1):
+    matches = list(re.finditer(pattern, source))
+    if len(matches) != expected:
+        raise SystemExit(f"ERROR: expected {expected} {label} site(s), found {len(matches)}")
+    return matches
+
+
+def replace(match, replacement):
+    global source
+    source = source[:match.start()] + replacement + source[match.end():]
+
+
+# Read minified identifiers back from the surrounding calls. The same local
+# variables must be used for the sound, status transition and window patches.
+name = r"[\w$]{1,16}"
+state = rf"{name}\.RA"
+start, = find(
+    rf"(?P<send>\(0,{name}\.Bn\))\((?P<state>{state})\.hubWindow,"
+    rf"(?P<events>{name})\.kH\.AudioStart,\{{[^{{}}]+\}}\),"
+    rf"\(0,{name}\.ui\)\(!0\)\}}\)\(e\),[^;]{{0,100}}?"
+    rf"(?P<set_status>{name})\((?P<statuses>{name}\._W)\.Listening\),"
+    r"(?P=state)\.extensionSystem\?\.broadcastDictationStart\(\),",
+    "dictation start",
+)
+app = start["state"]
+statuses = start["statuses"]
+sound = f'{start["send"]}({app}.hubWindow,{start["events"]}.Y6.PlayDictation'
+transient = '"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW'
+hidden = '"1"===process.env.WISPR_FLOW_HIDE_STATUS_WINDOW'
+clickable = '"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE'
+replace(
+    start,
+    start[0] + f'{transient}&&{app}.statusWindow?.showInactive(),{markers["start"]}'
+    f'{app}.prefs?.user.enableSounds&&{sound}StartSound),',
+)
+stop, = find(
+    re.escape(f'{start["set_status"]}({statuses}.Stopping)') + r"(?P<join>[,;])",
+    "dictation stop",
+)
+replace(
+    stop,
+    stop[0] + f'{markers["stop"]}{app}.prefs?.user.enableSounds&&{sound}StopSound)'
+    + stop["join"],
+)
+
+show, = find(
+    rf"(?P<window>{name})\.showInactive\(\),[^{{}};]{{0,150}}?"
+    rf'(?P<logger>{name})\(\)\.info\("Showing status window"\)',
+    "status window show",
+)
+replace(
+    show,
+    f'({markers["show"]}{hidden}?({show["window"]}.hide(),'
+    f'{show["logger"]}().info("Linux: Flow Status Indicator kept hidden")):({show[0]}))',
+)
+recover, = find(
+    rf"(?P<head>{name}=\(e=[^)]+\)=>\{{)"
+    rf"(?P<body>const (?P<window>{name})=(?P<state>{state})\.statusWindow;"
+    rf"if\(!(?P=window)\|\|(?P=window)\.isDestroyed\(\)\)return "
+    rf'{name}\(\)\.error\("Status window is not available or destroyed\. Recreating\."\))',
+    "dictation status window recovery",
+)
+window = recover["window"]
+replace(
+    recover,
+    recover["head"] + f'if({markers["recover"]}{hidden}&&!({transient}))'
+    f'{{const {window}={recover["state"]}.statusWindow;'
+    f'{window}&&!{window}.isDestroyed()&&{window}.hide();return}}' + recover["body"],
+)
+hide, = find(
+    rf"(?P<status>{name}\.ZZ)\.status=e,"
+    rf"(?:e==={name}\._W\.Dismissed&&\((?P=status)\.wasDismissed=!0\),)?"
+    r"(?P=status)\.statusLastUpdatedTime=Date\.now\(\);",
+    "dictation terminal status",
+)
+replace(
+    hide,
+    hide[0][:-1] + f',{markers["hide"]}{transient}&&'
+    f'[{statuses}.Idle,{statuses}.Error,{statuses}.Dismissed].includes(e)&&'
+    f'{app}.statusWindow?.hide();',
+)
+
+zoom = 'process.env.WISPR_FLOW_STATUS_ZOOM'
+zoom_factor = f'({zoom}?parseFloat({zoom}):1.45)'
+compact = '"1"===process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW'
+sizes = (
+    rf"(?P<display>{name})\.tD,(?P=display)\.H8,"
+    rf"(?P<height>\d+|{name}\.(?:R1|Mj\.height)),"
+    rf"(?P<anchor>{name}(?:\.(?:Du|Qj))?),"
+    rf"(?P<width>\d+|{name}\.(?:yM|Mj\.width))(?=\))"
+)
+size_matches = list(re.finditer(sizes, source))
+# Since 1.6.1655, normal and meeting surfaces use separate size presets.
+expected_sizes = 2 if any("." in match["height"] for match in size_matches) else 1
+if len(size_matches) != expected_sizes:
     raise SystemExit(
-        "ERROR: cannot determine bundle flavour "
-        f"(old_start={old_flavour} new_start={new_flavour} latest_start={latest_flavour})"
+        f"ERROR: expected {expected_sizes} status size preset(s), found {len(size_matches)}"
     )
-if latest_flavour:
-    NEW_START_ANCHOR = LATEST_START_ANCHOR
-    RA_MOD = 'ie.RA'
-    BN_MOD = 'K.Bn'
-    Y_MOD = 'E.Y6'
-elif new_flavour:
-    RA_MOD = 'ie.RA'
-    BN_MOD = 'K.Bn'
-    Y_MOD = '_.Y6'
-else:
-    RA_MOD = 'ne.RA'
-    BN_MOD = 'V.Bn'
-    Y_MOD = 'E.Y6'
+for match in reversed(size_matches):
+    height = match["height"]
+    width = match["width"]
+    height_env = "process.env.WISPR_FLOW_STATUS_H"
+    width_env = "process.env.WISPR_FLOW_STATUS_W"
+    height = f"{compact}?96:({height_env}?+{height_env}:Math.round({height}*{zoom_factor}))"
+    width = f'{markers["size"]}{compact}?180:({width_env}?+{width_env}:Math.round({width}*{zoom_factor}))'
+    replace(match, f'{match["display"]}.tD,{match["display"]}.H8,{height},{match["anchor"]},{width}')
 
-
-def replace_once(anchor: str, repl: str, label: str) -> None:
-    global patched
-    count = patched.count(anchor)
-    if count != 1:
-        raise SystemExit(
-            f"ERROR: expected one {label} anchor, found {count}"
-        )
-    patched = patched.replace(anchor, repl, 1)
-
-
-# Show site: 447 has `e.showInactive(),a().info("Showing status window")`;
-# 774 inserts `,y.H8&&(J||ee(e),e.setAlwaysOnTop(...)),ge(ie),` in between.
-show_anchor_old = re.compile(
-    r'(?P<window>[\w$]+)\.showInactive\(\),'
-    r'(?P<logger>[\w$]+)\(\)\.info\("Showing status window"\)'
+prefs, = find(
+    rf'webPreferences:\{{\.\.\.{name}\.g,preload:require\("path"\)\.resolve\(__dirname,'
+    r'"\.\./renderer","status","preload\.js"\),backgroundThrottling:!1\}',
+    "status webPreferences",
 )
-matches = list(show_anchor_old.finditer(patched))
-if len(matches) == 1:
-    def replace_show(match: re.Match[str]) -> str:
-        window = match.group("window")
-        logger = match.group("logger")
-        return (
-            f'(/*{show_marker}*/"1"===process.env.WISPR_FLOW_HIDE_STATUS_WINDOW?'
-            f'({window}.hide(),{logger}().info("Linux: Flow Status Indicator kept hidden")):'
-            f'({window}.showInactive(),{logger}().info("Showing status window")))'
-        )
-
-    patched, count = show_anchor_old.subn(replace_show, patched, count=1)
-    if count != 1:
-        raise SystemExit(f"ERROR: status-window substitution count was {count}")
-else:
-    show_anchor_new = (
-        'e.showInactive(),y.H8&&(J||ee(e),'
-        'e.setAlwaysOnTop(!0,"screen-saver")),ge(ie),'
-        'o().info("Showing status window")'
-    )
-    if latest_flavour:
-        show_anchor_new = (
-            'e.showInactive(),O.H8&&(re||ie(e),'
-            'e.setAlwaysOnTop(!0,"screen-saver")),ve(ce),'
-            'o().info("Showing status window")'
-        )
-    replace_once(
-        show_anchor_new,
-        '(/*' + show_marker + '*/"1"===process.env.WISPR_FLOW_HIDE_STATUS_WINDOW?'
-        '(e.hide(),o().info("Linux: Flow Status Indicator kept hidden")):'
-        '(' + show_anchor_new + '))',
-        'Flow Status Indicator show site',
-    )
-
-dictation_anchor = re.compile(
-    r'(?P<head>[\w$]+=\(e=[^)]+\)=>\{)'
-    r'(?P<declaration>const (?P<window>[\w$]+)='
-    r'(?P<status>[\w$]+\.RA\.statusWindow);'
-    r'if\(!(?P=window)\|\|(?P=window)\.isDestroyed\(\)\)return '
-    r'[\w$]+\(\)\.error\("Status window is not available or destroyed\. Recreating\."\))'
+replace(
+    prefs,
+    prefs[0][:-1] + f',{markers["zoom"]}zoomFactor:{zoom}?parseFloat({zoom}):({compact}?1:1.45)}}',
 )
-matches = list(dictation_anchor.finditer(patched))
-if len(matches) != 1:
-    raise SystemExit(
-        f"ERROR: expected one dictation status-window recovery site, found {len(matches)}"
-    )
-
-def replace_dictation(match: re.Match[str]) -> str:
-    window = match.group("window")
-    status = match.group("status")
-    guard = (
-        f'if(/*{dictation_marker}*/"1"===process.env.WISPR_FLOW_HIDE_STATUS_WINDOW&&'
-        f'"1"!==process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW)'
-        f'{{const {window}={status};{window}&&!{window}.isDestroyed()&&{window}.hide();return}}'
-    )
-    return f'{match.group("head")}{guard}{match.group("declaration")}'
-
-patched, count = dictation_anchor.subn(replace_dictation, patched, count=1)
-if count != 1:
-    raise SystemExit(f"ERROR: dictation status-window substitution count was {count}")
-
-if old_flavour:
-    replace_once(
-        OLD_START_ANCHOR,
-        OLD_START_ANCHOR
-        + '"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&'
-        + 'ne.RA.statusWindow?.showInactive(),'
-        + f'/*{start_sound_marker}*/ne.RA.prefs?.user.enableSounds&&'
-        + '(0,V.Bn)(ne.RA.hubWindow,E.Y6.PlayDictationStartSound),',
-        'dictation-start sound',
-    )
-else:
-    replace_once(
-        NEW_START_ANCHOR,
-        NEW_START_ANCHOR
-        + '"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&'
-        + f'{RA_MOD}.statusWindow?.showInactive(),'
-        + f'/*{start_sound_marker}*/{RA_MOD}.prefs?.user.enableSounds&&'
-        + f'(0,{BN_MOD})({RA_MOD}.hubWindow,{Y_MOD}.PlayDictationStartSound),',
-        'dictation-start sound',
-    )
-
-transient_hide_anchor = 'p.ZZ.status=e,p.ZZ.statusLastUpdatedTime=Date.now();const s='
-if latest_flavour:
-    transient_hide_anchor = (
-        'p.ZZ.status=e,e===_._W.Dismissed&&(p.ZZ.wasDismissed=!0),'
-        'p.ZZ.statusLastUpdatedTime=Date.now();const s='
-    )
-status_enum = '_._W' if latest_flavour else 'O._W'
-replace_once(
-    transient_hide_anchor,
-    transient_hide_anchor.removesuffix(';const s=') + ','
-    + f'/*{transient_hide_marker}*/"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&'
-    + f'[{status_enum}.Idle,{status_enum}.Error,{status_enum}.Dismissed].includes(e)&&{RA_MOD}.statusWindow?.hide();const s=',
-    'terminal-status hide',
+position, = find(
+    rf"return\{{x:{name}\+\({name}-(?P<width>{name})\)/2,"
+    rf"y:(?P<top>{name})\+(?P<screen_height>{name})-(?P<height>{name}),"
+    r"width:(?P=width),height:(?P=height)\}",
+    "status geometry",
+)
+replace(
+    position,
+    position[0][:-1] + f',...({markers["position"]}{transient}&&!({compact})?'
+    f'{{y:Math.round({position["top"]}+{position["screen_height"]}*'
+    f'parseFloat(process.env.WISPR_FLOW_STATUS_Y||"0.83")-{position["height"]}/2)}}:{{}})}}',
 )
 
-OLD_STOP_ANCHOR = 'ke(O._W.Stopping),Ve(e),'
-NEW_STOP_ANCHOR = 'qe(O._W.Stopping),nt(e),'
-if latest_flavour:
-    NEW_STOP_ANCHOR = 'qe(_._W.Stopping),rt(e),'
-if old_flavour:
-    replace_once(
-        OLD_STOP_ANCHOR,
-        'ke(O._W.Stopping),'
-        + f'/*{stop_sound_marker}*/{RA_MOD}.prefs?.user.enableSounds&&'
-        + f'(0,{BN_MOD})({RA_MOD}.hubWindow,{Y_MOD}.PlayDictationStopSound),Ve(e),',
-        'dictation-stop sound',
-    )
-else:
-    replace_once(
-        NEW_STOP_ANCHOR,
-        f'qe({status_enum}.Stopping),'
-        + f'/*{stop_sound_marker}*/{RA_MOD}.prefs?.user.enableSounds&&'
-        + f'(0,{BN_MOD})({RA_MOD}.hubWindow,{Y_MOD}.PlayDictationStopSound),'
-        + ('rt(e),' if latest_flavour else 'nt(e),'),
-        'dictation-stop sound',
-    )
+ignore = r"\.setIgnoreMouseEvents\(!0,\{forward:!0\}\)"
+create, = find(
+    r'(?P<load>"status","index\.html"\)\}\x60\),)'
+    rf'(?P<window>{name})\.setAlwaysOnTop\(!0,"screen-saver"\),'
+    rf"(?P<win_branch>{name}\.H8\?{name}\.replaceWindow\((?P=window)\):)?"
+    rf"(?P<hide>(?P=window){ignore}),(?P<tail>{name}\.tD&&(?P=window)\.setVisibleOnAllWorkspaces)",
+    "status ignore-mouse",
+)
+replace(
+    create,
+    f'{create["load"]}{create["window"]}.setAlwaysOnTop(!0,"screen-saver"),{create["win_branch"] or ""}'
+    f'({markers["click"]}{clickable}&&{create["hide"]}),{create["tail"]}',
+)
+ipc, = find(
+    rf"\.EnableMouseEvents,!1,e=>\{{{name}\|\|\(e\?{name}\({state}\.statusWindow\):"
+    rf"(?P<hide>{name}\(\)\?{ignore}),",
+    "status EnableMouseEvents",
+)
+replace(ipc, ipc[0].replace(ipc["hide"], f'({clickable}&&{ipc["hide"]})', 1))
 
-zoom_expr = 'process.env.WISPR_FLOW_STATUS_ZOOM?parseFloat(process.env.WISPR_FLOW_STATUS_ZOOM):1.45'
-if old_flavour:
-    base_height = '570'
-    base_width = '480'
-    compact_anchor = 'A.tD,A.H8,570,u,480),ne='
-    compact_suffix = '),ne='
-    compact_prefix = 'A.tD,A.H8,'
-else:
-    base_height = '586'
-    base_width = '512'
-    compact_anchor = 'y.tD,y.H8,586,u,512),Se='
-    compact_suffix = '),Se='
-    compact_prefix = 'y.tD,y.H8,'
-if latest_flavour:
-    base_height = '614'
-    base_width = '512'
-    compact_anchor = 'O.tD,O.H8,614,f,512),Te='
-    compact_suffix = '),Te='
-    compact_prefix = 'O.tD,O.H8,'
-height_expr = (
-    '"1"===process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW?96:'
-    f'/*{status_geometry_marker}*/(process.env.WISPR_FLOW_STATUS_H?+process.env.WISPR_FLOW_STATUS_H:'
-    f'Math.round({base_height}*({zoom_expr})))'
+hit, = find(
+    rf"(?P<head>{name}=\(t,n\)=>\{{{name}\(\)&&{name}===n&&!(?P<window>{name})\.isDestroyed\(\)&&)"
+    rf"(?:(?P<direct>(?P=window)\.setIgnoreMouseEvents\(t,\{{forward:!0\}}\))|"
+    rf"\((?P<update>{name}=!t,)?(?P<toggle>t\?(?P=window){ignore}:"
+    rf"(?P=window)\.setIgnoreMouseEvents\(!1\))\))\}}",
+    "status alpha hit-test",
 )
-width_expr = (
-    f'/*{compact_status_marker}*/"1"===process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW?180:'
-    '(process.env.WISPR_FLOW_STATUS_W?+process.env.WISPR_FLOW_STATUS_W:'
-    f'Math.round({base_width}*({zoom_expr})))'
+toggle = hit["direct"] or f'({hit["update"] or ""}{hit["toggle"]})'
+hit_body = f'(!t||{clickable})&&{toggle}'
+replace(hit, f'{hit["head"]}{markers["hit"]}{hit_body}}}')
+
+tour, = find(
+    rf"(?P<win_branch>(?P<win>{name}\.H8)\?(?P<win_hide>{name}\(\)\?{ignore}):)?"
+    rf"(?P<window>{state}\.statusWindow)&&!(?P=window)\.isDestroyed\(\)&&(?P<hide>(?P=window){ignore})"
+    rf'(?=,{name}\(\)\.info\("\[Status\] Alpha hit-test poll suspended for feature tour"\))',
+    "status feature-tour suspend",
 )
-replace_once(
-    compact_anchor,
-    compact_prefix + height_expr + (',f,' if latest_flavour else ',u,') + width_expr + compact_suffix,
-    'status-window bounds',
+win_hide = f'{tour["win"]}?({clickable}&&{tour["win_hide"]}):' if tour["win_branch"] else ""
+replace(
+    tour,
+    win_hide + f'{tour["window"]}&&!{tour["window"]}.isDestroyed()&&'
+    f'{markers["tour"]}{clickable}&&{tour["hide"]}',
 )
 
-if old_flavour:
-    zoom_prefs_anchor = (
-        'webPreferences:{...m.g,preload:require("path").resolve(__dirname,'
-        '"../renderer","status","preload.js"),backgroundThrottling:!1}'
-    )
-elif latest_flavour:
-    zoom_prefs_anchor = (
-        'webPreferences:{...v.g,preload:require("path").resolve(__dirname,'
-        '"../renderer","status","preload.js"),backgroundThrottling:!1}'
-    )
-else:
-    zoom_prefs_anchor = (
-        'webPreferences:{...f.g,preload:require("path").resolve(__dirname,'
-        '"../renderer","status","preload.js"),backgroundThrottling:!1}'
-    )
-replace_once(
-    zoom_prefs_anchor,
-    zoom_prefs_anchor[:-1]
-    + f',/*{status_zoom_marker}*/zoomFactor:process.env.WISPR_FLOW_STATUS_ZOOM'
-    '?parseFloat(process.env.WISPR_FLOW_STATUS_ZOOM)'
-    ':("1"===process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW?1:1.45)}',
-    'status webPreferences',
-)
-
-if old_flavour:
-    interactive_create_anchor = (
-        'n.setAlwaysOnTop(!0,"screen-saver"),n.setIgnoreMouseEvents(!0,{forward:!0}),'
-        'A.tD&&n.setVisibleOnAllWorkspaces'
-    )
-    replace_once(
-        interactive_create_anchor,
-        'n.setAlwaysOnTop(!0,"screen-saver"),'
-        f'/*{status_interactive_marker}*/"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&'
-        'n.setIgnoreMouseEvents(!0,{forward:!0}),A.tD&&n.setVisibleOnAllWorkspaces',
-        'status ignore-mouse',
-    )
-elif latest_flavour:
-    interactive_create_anchor = (
-        'r.setAlwaysOnTop(!0,"screen-saver"),'
-        'O.H8?H.replaceWindow(r):r.setIgnoreMouseEvents(!0,{forward:!0}),'
-        'O.tD&&r.setVisibleOnAllWorkspaces'
-    )
-    replace_once(
-        interactive_create_anchor,
-        'r.setAlwaysOnTop(!0,"screen-saver"),'
-        'O.H8?H.replaceWindow(r):('
-        f'/*{status_interactive_marker}*/"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&'
-        'r.setIgnoreMouseEvents(!0,{forward:!0})),O.tD&&r.setVisibleOnAllWorkspaces',
-        'status ignore-mouse',
-    )
-else:
-    interactive_create_anchor = (
-        'n.setAlwaysOnTop(!0,"screen-saver"),'
-        'y.H8?F.replaceWindow(n):n.setIgnoreMouseEvents(!0,{forward:!0}),'
-        'y.tD&&n.setVisibleOnAllWorkspaces'
-    )
-    replace_once(
-        interactive_create_anchor,
-        'n.setAlwaysOnTop(!0,"screen-saver"),'
-        'y.H8?F.replaceWindow(n):('
-        f'/*{status_interactive_marker}*/"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&'
-        'n.setIgnoreMouseEvents(!0,{forward:!0})),'
-        'y.tD&&n.setVisibleOnAllWorkspaces',
-        'status ignore-mouse',
-    )
-
-if old_flavour:
-    interactive_ipc_anchor = ':V()?.setIgnoreMouseEvents(!0,{forward:!0}),(0,h.cA)(x.RA.statusWindow)'
-    replace_once(
-        interactive_ipc_anchor,
-        ':("1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&V()?.setIgnoreMouseEvents(!0,{forward:!0}),'
-        '(0,h.cA)(x.RA.statusWindow))',
-        'status EnableMouseEvents',
-    )
-elif latest_flavour:
-    interactive_ipc_anchor = ':ee()?.setIgnoreMouseEvents(!0,{forward:!0}),(0,y.cA)(u.RA.statusWindow)'
-    replace_once(
-        interactive_ipc_anchor,
-        ':("1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&ee()?.setIgnoreMouseEvents(!0,{forward:!0}),'
-        '(0,y.cA)(u.RA.statusWindow))',
-        'status EnableMouseEvents',
-    )
-else:
-    interactive_ipc_anchor = ':Y()?.setIgnoreMouseEvents(!0,{forward:!0}),(0,m.cA)(P.RA.statusWindow)'
-    replace_once(
-        interactive_ipc_anchor,
-        ':("1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&Y()?.setIgnoreMouseEvents(!0,{forward:!0}),'
-        '(0,m.cA)(P.RA.statusWindow))',
-        'status EnableMouseEvents',
-    )
-
-if old_flavour:
-    position_anchor = 'return{x:c+(h-o)/2,y:u+m-s,width:o,height:s}'
-    replace_once(
-        position_anchor,
-        'return{x:c+(h-o)/2,y:u+m-s,width:o,height:s,'
-        f'...(/*{status_geometry_marker}*/"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&'
-        '"1"!==process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW'
-        '?{y:Math.round(u+m*parseFloat(process.env.WISPR_FLOW_STATUS_Y||"0.83")-s/2)}:{})}',
-        'status geometry return',
-    )
-elif latest_flavour:
-    position_anchor = 'return{x:c+(u-a)/2,y:l+d-s,width:a,height:s}'
-    replace_once(
-        position_anchor,
-        'return{x:c+(u-a)/2,y:l+d-s,width:a,height:s,'
-        f'...(/*{status_geometry_marker}*/"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&'
-        '"1"!==process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW'
-        '?{y:Math.round(l+d*parseFloat(process.env.WISPR_FLOW_STATUS_Y||"0.83")-s/2)}:{})}',
-        'status geometry return',
-    )
-else:
-    position_anchor = 'return{x:c+(h-a)/2,y:u+m-s,width:a,height:s}'
-    replace_once(
-        position_anchor,
-        'return{x:c+(h-a)/2,y:u+m-s,width:a,height:s,'
-        f'...(/*{status_geometry_marker}*/"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&'
-        '"1"!==process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW'
-        '?{y:Math.round(u+m*parseFloat(process.env.WISPR_FLOW_STATUS_Y||"0.83")-s/2)}:{})}',
-        'status geometry return',
-    )
-
-if old_flavour:
-    hittest_anchor = 'O=(t,n)=>{v()&&A===n&&!e.isDestroyed()&&e.setIgnoreMouseEvents(t,{forward:!0})}'
-    replace_once(
-        hittest_anchor,
-        'O=(t,n)=>{v()&&A===n&&!e.isDestroyed()&&'
-        f'/*{status_hittest_marker}*/(!t||"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE)&&'
-        'e.setIgnoreMouseEvents(t,{forward:!0})}',
-        'alpha hit-test poller',
-    )
-else:
-    hittest_anchor = (
-        'M=(t,n)=>{v()&&f===n&&!e.isDestroyed()&&'
-        '(t?e.setIgnoreMouseEvents(!0,{forward:!0}):e.setIgnoreMouseEvents(!1))}'
-    )
-    if latest_flavour:
-        hittest_anchor = (
-            'C=(t,n)=>{z()&&v===n&&!e.isDestroyed()&&'
-            '(t?e.setIgnoreMouseEvents(!0,{forward:!0}):e.setIgnoreMouseEvents(!1))}'
-        )
-    replace_once(
-        hittest_anchor,
-        hittest_anchor.split('(t?')[0] +
-        f'/*{status_hittest_marker}*/(!t||"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE)&&'
-        '(t?e.setIgnoreMouseEvents(!0,{forward:!0}):e.setIgnoreMouseEvents(!1))}',
-        'alpha hit-test poller',
-    )
-
-if old_flavour:
-    tour_anchor = 'x.RA.statusWindow&&!x.RA.statusWindow.isDestroyed()&&x.RA.statusWindow.setIgnoreMouseEvents(!0,{forward:!0})'
-    replace_once(
-        tour_anchor,
-        'x.RA.statusWindow&&!x.RA.statusWindow.isDestroyed()&&'
-        f'/*{status_tour_marker}*/"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&'
-        'x.RA.statusWindow.setIgnoreMouseEvents(!0,{forward:!0})',
-        'feature-tour suspend',
-    )
-else:
-    tour_anchor = (
-        'y.H8?Y()?.setIgnoreMouseEvents(!0,{forward:!0}):'
-        'P.RA.statusWindow&&!P.RA.statusWindow.isDestroyed()&&'
-        'P.RA.statusWindow.setIgnoreMouseEvents(!0,{forward:!0})'
-    )
-    if latest_flavour:
-        tour_anchor = (
-            'O.H8?ee()?.setIgnoreMouseEvents(!0,{forward:!0}):'
-            'u.RA.statusWindow&&!u.RA.statusWindow.isDestroyed()&&'
-            'u.RA.statusWindow.setIgnoreMouseEvents(!0,{forward:!0})'
-        )
-    tour_platform = 'O.H8' if latest_flavour else 'y.H8'
-    tour_window = 'ee()' if latest_flavour else 'Y()'
-    tour_state = 'u.RA' if latest_flavour else 'P.RA'
-    replace_once(
-        tour_anchor,
-        f'{tour_platform}?("1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&'
-        f'{tour_window}?.setIgnoreMouseEvents(!0,{{forward:!0}})):'
-        f'{tour_state}.statusWindow&&!{tour_state}.statusWindow.isDestroyed()&&'
-        f'/*{status_tour_marker}*/"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&'
-        f'{tour_state}.statusWindow.setIgnoreMouseEvents(!0,{{forward:!0}})',
-        'feature-tour suspend',
-    )
-
-path.write_text(patched, encoding="utf-8", errors="surrogateescape")
-print("Patched: Status guards, geometry, zoom, interactivity, local dictation sounds")
+path.write_text(source, encoding="utf-8", errors="surrogateescape")
+print("Patched: Flow Status Indicator and dictation sounds")
 PY
 
-grep -qF 'WISPR_LINUX_HIDE_STATUS_WINDOW_SHOW' "$bundle"
-grep -qF 'WISPR_LINUX_HIDE_STATUS_WINDOW_DICTATION' "$bundle"
-grep -qF 'WISPR_LINUX_LOCAL_START_SOUND' "$bundle"
-grep -qF 'WISPR_LINUX_LOCAL_STOP_SOUND' "$bundle"
-grep -qF 'WISPR_LINUX_COMPACT_STATUS_WINDOW' "$bundle"
-grep -qF 'WISPR_LINUX_TRANSIENT_STATUS_HIDE' "$bundle"
-grep -qF 'WISPR_LINUX_STATUS_ZOOM' "$bundle"
-grep -qF 'WISPR_LINUX_STATUS_GEOMETRY' "$bundle"
-grep -qF 'WISPR_LINUX_STATUS_INTERACTIVE' "$bundle"
-grep -qF 'WISPR_LINUX_STATUS_HITTEST' "$bundle"
-grep -qF 'WISPR_LINUX_STATUS_TOUR' "$bundle"
 node --check "$bundle"

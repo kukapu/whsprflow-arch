@@ -31,11 +31,11 @@ bash -c '
 	support_commit="$2"
 	support_sha256="$3"
 	[[ $pkgname == wispr-flow-hyprland ]]
-	[[ $pkgver == 1.6.957 && $pkgrel == 1 ]]
+	[[ $pkgver == 1.6.1655 && $pkgrel == 1 ]]
 	[[ ${arch[*]} == x86_64 ]]
 	[[ $url == https://github.com/kukapu/whsprflow-arch ]]
 	[[ ${license[*]} == "0BSD AND BSD-3-Clause AND LicenseRef-Proprietary AND MIT AND Unlicense" ]]
-	[[ ${provides[*]} == "wispr-flow=1.6.957" ]]
+	[[ ${provides[*]} == "wispr-flow=1.6.1655" ]]
 	[[ ${conflicts[*]} == wispr-flow ]]
 	[[ -z ${replaces+x} ]]
 	[[ ${options[*]} == "!strip !debug" ]]
@@ -43,7 +43,7 @@ bash -c '
 	[[ $_support_commit == "$support_commit" ]]
 	[[ ${sha256sums[0]} == "$support_sha256" ]]
 	[[ ${#source[@]} -eq ${#sha256sums[@]} ]]
-	[[ ${noextract[*]} == "WisprFlow-1.6.957-full.nupkg electron-v42.3.0-linux-x64.zip" ]]
+	[[ ${noextract[*]} == "WisprFlow-1.6.1655-full.nupkg electron-v43.8.13-linux-x64.zip" ]]
 	for dependency in hicolor-icon-theme hyprland libcups libgcc libstdc++ nodejs pango; do
 		[[ " ${depends[*]} " == *" $dependency "* ]]
 	done
@@ -88,7 +88,7 @@ if command -v makepkg >/dev/null 2>&1; then
 	cmp -s <(printf '%s\n' "$srcinfo") "$aur_dir/.SRCINFO"
 	grep -qxF 'pkgbase = wispr-flow-hyprland' <<< "$srcinfo"
 	grep -qxF 'pkgname = wispr-flow-hyprland' <<< "$srcinfo"
-	grep -qxF $'\tprovides = wispr-flow=1.6.957' <<< "$srcinfo"
+	grep -qxF $'\tprovides = wispr-flow=1.6.1655' <<< "$srcinfo"
 	grep -qxF $'\tconflicts = wispr-flow' <<< "$srcinfo"
 	! grep -q 'replaces = ' <<< "$srcinfo"
 fi
@@ -313,16 +313,16 @@ rm -f "$tmp/config/hypr/wispr-flow.lua" "$tmp/config/hypr/hyprland.lua" \
 cat > "$tmp/main.js" <<'EOF'
 const G=()=>{const e=x.RA.statusWindow;e.showInactive(),a().info("Showing status window")};
 Ye=(e=v.H8)=>{const t=ne.RA.statusWindow;if(!t||t.isDestroyed())return a().error("Status window is not available or destroyed. Recreating."),void(ne.RA.statusWindow=W());const n=t.isAlwaysOnTop(),r=t.isVisible();if(n&&r)e&&(t.setAlwaysOnTop(!0,"screen-saver"),t.showInactive());else{t.setAlwaysOnTop(!0,"screen-saver"),t.showInactive()}};
-const start=e=>{(()=>{(0,ee.ui)(!0)})(e),ke(O._W.Listening),foo()};
-const stop=e=>{ke(O._W.Stopping),Ve(e),foo()};
-const te=e=>foo(e,A.tD,A.H8,570,u,480),ne=1;
+const start=e=>{(()=>{e!==O.SB.BLE&&(0,V.Bn)(ne.RA.hubWindow,E.kH.AudioStart,{audio:p.ZZ.uuid}),(0,ee.ui)(!0)})(e),e===O.SB.BLE&&ke(O._W.Listening),ne.RA.extensionSystem?.broadcastDictationStart(),foo()};
+const stop=e=>{ke(O._W.Stopping);let s;foo()};
+const te=e=>foo(e,A.tD,A.H8,p.R1,p.Du,p.yM),meeting=e=>foo(e,A.tD,A.H8,p.Mj.height,p.Qj,p.Mj.width);
 const teInner=e=>{const{x:c,y:u,width:h,height:m}=p(e,t,r,i);return{x:c+(h-o)/2,y:u+m-s,width:o,height:s}};
 const status=e=>{p.ZZ.status=e,p.ZZ.statusLastUpdatedTime=Date.now();const s=foo()};
 const W=()=>{const e=i.screen.getDisplayNearestPoint(i.screen.getCursorScreenPoint()),t=te(e),n=new i.BrowserWindow({show:!1,webPreferences:{...m.g,preload:require("path").resolve(__dirname,"../renderer","status","preload.js"),backgroundThrottling:!1}},...t)};
-const A1=n=>{n.setAlwaysOnTop(!0,"screen-saver"),n.setIgnoreMouseEvents(!0,{forward:!0}),A.tD&&n.setVisibleOnAllWorkspaces(!0,{vi:1})};
-const ipc1=e=>{K||(e?Z(x.RA.statusWindow):V()?.setIgnoreMouseEvents(!0,{forward:!0}),(0,h.cA)(x.RA.statusWindow))};
+const A1=n=>{n.loadURL(`file://${require("path").resolve(__dirname,"..","renderer","status","index.html")}`),n.setAlwaysOnTop(!0,"screen-saver"),n.setIgnoreMouseEvents(!0,{forward:!0}),A.tD&&n.setVisibleOnAllWorkspaces(!0,{vi:1})};
+(0,R.Z4)(v.K4.EnableMouseEvents,!1,e=>{K||(e?Z(x.RA.statusWindow):V()?.setIgnoreMouseEvents(!0,{forward:!0}),(0,h.cA)(x.RA.statusWindow))});
 const O=(t,n)=>{v()&&A===n&&!e.isDestroyed()&&e.setIgnoreMouseEvents(t,{forward:!0})};
-const J=()=>{K||(K=!0,X(),x.RA.statusWindow&&!x.RA.statusWindow.isDestroyed()&&x.RA.statusWindow.setIgnoreMouseEvents(!0,{forward:!0}))};
+const J=()=>{K||(K=!0,X(),x.RA.statusWindow&&!x.RA.statusWindow.isDestroyed()&&x.RA.statusWindow.setIgnoreMouseEvents(!0,{forward:!0}),a().info("[Status] Alpha hit-test poll suspended for feature tour"))};
 EOF
 "$root/patches/linux-runtime-fixes.sh" "$tmp/main.js"
 "$root/patches/linux-runtime-fixes.sh" "$tmp/main.js"
@@ -331,7 +331,7 @@ grep -qF '/*WISPR_LINUX_HIDE_STATUS_WINDOW_SHOW*/"1"===process.env.WISPR_FLOW_HI
 grep -qF 'WISPR_LINUX_HIDE_STATUS_WINDOW_DICTATION' "$tmp/main.js"
 grep -qF 'WISPR_LINUX_LOCAL_START_SOUND' "$tmp/main.js"
 grep -qF '"1"===process.env.WISPR_FLOW_TRANSIENT_STATUS_WINDOW&&ne.RA.statusWindow?.showInactive()' "$tmp/main.js"
-grep -qF 'WISPR_LINUX_LOCAL_STOP_SOUND' "$tmp/main.js"
+grep -qF '/*WISPR_LINUX_LOCAL_STOP_SOUND*/ne.RA.prefs?.user.enableSounds&&(0,V.Bn)(ne.RA.hubWindow,E.Y6.PlayDictationStopSound);' "$tmp/main.js"
 grep -qF 'WISPR_LINUX_COMPACT_STATUS_WINDOW' "$tmp/main.js"
 grep -qF 'WISPR_LINUX_TRANSIENT_STATUS_HIDE' "$tmp/main.js"
 grep -qF 'WISPR_LINUX_STATUS_ZOOM' "$tmp/main.js"
@@ -346,7 +346,8 @@ grep -qF '(!t||"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE)&&e.setIgnoreMouseE
 grep -qF 'WISPR_LINUX_STATUS_TOUR' "$tmp/main.js"
 grep -qF '"1"!==process.env.WISPR_FLOW_STATUS_CLICKABLE&&x.RA.statusWindow.setIgnoreMouseEvents' "$tmp/main.js"
 grep -qF ':("1"===process.env.WISPR_FLOW_COMPACT_STATUS_WINDOW?1:1.45)}' "$tmp/main.js"
-grep -qF 'WISPR_FLOW_STATUS_ZOOM):1.45' "$tmp/main.js"
+grep -qF 'Math.round(p.Mj.height*(process.env.WISPR_FLOW_STATUS_ZOOM?parseFloat(process.env.WISPR_FLOW_STATUS_ZOOM):1.45))' "$tmp/main.js"
+[[ $(grep -o 'WISPR_LINUX_COMPACT_STATUS_WINDOW' "$tmp/main.js" | wc -l) -eq 2 ]]
 [[ $(grep -o 'WISPR_LINUX_' "$tmp/main.js" | wc -l) -eq 12 ]]
 
 mkdir -p "$tmp/app/usr/lib/wispr-flow/resources/Release" "$tmp/fake-bin" "$tmp/home"

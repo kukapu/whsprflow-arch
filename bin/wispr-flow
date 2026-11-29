@@ -435,7 +435,7 @@ elif [[ -z $backend && -n ${WAYLAND_DISPLAY:-} \
 		&& ${XDG_CURRENT_DESKTOP,,} == *hyprland* ]]; then
 	# Flow Hub and the transient dictation indicator render correctly on
 	# native Wayland and scale with the monitor. Only a persistent Flow Bar
-	# needs XWayland: Electron 42 click-through works there alone.
+	# needs XWayland for the Electron click-through path.
 	if [[ ${WISPR_FLOW_HIDE_STATUS_WINDOW:-0} == 1 ]]; then
 		backend='wayland'
 	else
@@ -471,9 +471,9 @@ fi
 
 build_electron_args "$package_type"
 
-# A persistent Flow Bar uses XWayland because Electron 42 lacks native Wayland
+# A persistent Flow Bar uses XWayland because Electron lacks native Wayland
 # click-through. The transient dictation indicator stays on native Wayland:
-# it only exists while recording and unmapps itself when idle.
+# it only exists while recording and unmaps itself when idle.
 if $force_xwayland; then
 	electron_args+=('--ozone-platform=x11')
 	log_message 'Forcing XWayland UI; Linux helper remains on Wayland'

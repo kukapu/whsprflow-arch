@@ -134,9 +134,10 @@ for port_file in \
 	"$patch_dir/mac-gates.sh" \
 	"$patch_dir/linux-window-frame.sh" \
 	"$patch_dir/linux-deeplink.sh" \
+	"$patch_dir/linux-hub-focusable.sh" \
+	"$patch_dir/linux-main-shortcut-defaults.sh" \
 	"$patch_dir/linux-renderer-chrome.sh" \
 	"$patch_dir/linux-renderer-treat-as-windows.sh" \
-	"$port_dir/scripts/verify-patches.sh" \
 	"$port_dir/scripts/launcher-common.sh" \
 	"$port_dir/scripts/doctor.sh"
 do
@@ -214,6 +215,8 @@ if ! bash "$patch_dir/linux-window-frame.sh" "$main_bundle"; then
 	bash "$script_dir/patches/window-frame-fallback.sh" "$main_bundle"
 fi
 bash "$patch_dir/linux-deeplink.sh" "$main_bundle"
+bash "$patch_dir/linux-hub-focusable.sh" "$main_bundle"
+bash "$patch_dir/linux-main-shortcut-defaults.sh" "$main_bundle"
 bash "$patch_dir/linux-renderer-chrome.sh" "$hub_renderer"
 
 renderer_count=0
@@ -225,13 +228,16 @@ for renderer in "$work_dir"/app/.webpack/renderer/*/index.js; do
 done
 ((renderer_count > 0)) || die 'No se adapto ningun renderer a Linux.'
 
-# Warm callbacks need the same Linux deep-link handling as cold starts. The
-# singleton exits synchronously so its ready listeners cannot start services.
+# Use the Windows argv callback on Linux as well. Older clients quit
+# asynchronously on a second launch, while 1.6.1655 already exits immediately.
 perl -0777 -pi -e '
-	$n += s/(e\.app\.on\("second-instance".{0,700}?else\{)if\([\w\x24]\.[\w\x24]{2}\)(\{const [\w\x24]+=[\w\x24]+\(r\.find\(e=>e\.startsWith\("wispr-flow:)/${1}if(true)${2}/s;
-	$m += s/(title:"Flow Hub".{0,700}?)focusable:!1/${1}focusable:!0/s;
-	$q += s/(App is already running, quitting"\),void e\.app\.)quit\(\)/${1}exit()/;
-	END { die "expected one warm-deeplink, hub-focus, and singleton-exit patch; got deeplink=$n focus=$m singleton=$q\n" unless $n == 1 && $m == 1 && $q == 1 }
+	$n += s{
+		(\.app\.on\("second-instance",\([\w\x24]+,([\w\x24]+)\)=>\{.{0,700}?else\{if\([\w\x24]+\.[\w\x24]+)
+		(\)\{const[ ][\w\x24]+=[\w\x24]+\(\2\.find\(([\w\x24]+)=>\4\.startsWith\("wispr-flow:"\))
+	}{$1||"linux"===process.platform/*WISPR_LINUX_WARM_DEEPLINK*/$3}gsx;
+	$q += s/(App is already running, quitting"\),void e\.app\.)quit\(\)/${1}exit()/g;
+	$q += () = /requestSingleInstanceLock\(\)\|\|\([\w\x24]+\(\)\.warn\("App is already running, exiting"\),process\.exit\(0\)\)/g;
+	END { die "expected one warm-deeplink and synchronous singleton exit; got deeplink=$n singleton=$q\n" unless $n == 1 && $q == 1 }
 ' "$main_bundle"
 
 bash "$script_dir/patches/linux-runtime-fixes.sh" "$main_bundle"
@@ -273,7 +279,19 @@ fi
 
 install -m 0755 "$helper_bin" "$resources_dst/Release/wispr-flow-linux-helper"
 install -m 0644 "$script_dir/assets/UNLICENSE" "$resources_dst/Release/helper.UNLICENSE"
-bash "$port_dir/scripts/verify-patches.sh" "$resources_dst/app.asar"
+# This build uses a subset of the upstream patches plus its own status
+# handling. Check the packaged bundle for the markers it actually needs.
+for marker in \
+	WISPR_LINUX_HELPER_BRANCH WISPR_LINUX_HELPER_ENV WISPR_LINUX_FRAMELESS \
+	WISPR_LINUX_HUB_FOCUSABLE WISPR_LINUX_DEEPLINK WISPR_LINUX_WARM_DEEPLINK \
+	WISPR_LINUX_MAIN_SHORTCUT_DEFAULTS \
+	WISPR_LINUX_WIN32_CHROME WISPR_LINUX_RENDERER_ISWIN \
+	WISPR_LINUX_TRANSIENT_STATUS_HIDE WISPR_LINUX_LOCAL_START_SOUND WISPR_LINUX_LOCAL_STOP_SOUND
+do
+	grep -aqF "$marker" "$resources_dst/app.asar" || die "Falta el parche $marker en el ASAR final."
+done
+grep -aqP 'if\("darwin"!==process\.platform\)return!1;const +[\w$]+=[\w$]+\.app\.getAppPath' \
+	"$resources_dst/app.asar" || die 'Falta el ajuste de la comprobacion de Applications en el ASAR final.'
 
 mv "$work_dir/runtime/electron" "$work_dir/runtime/wispr-flow"
 chmod 0755 "$work_dir/runtime/wispr-flow"
