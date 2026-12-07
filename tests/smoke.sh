@@ -23,8 +23,8 @@ pkgbuild="$aur_dir/PKGBUILD"
 bash -n "$pkgbuild"
 bash -n "$aur_dir/wispr-flow-hyprland.install"
 
-support_commit='b32ecfae1da4072a94f6640acdce0987ad23f995'
-support_sha256='b813e324eff57f1702a83fe4c4d99532c172b0eafbfee6729ad69f0ad68d8582'
+support_commit='d0a806e66079fa0acf72d5d766aeddeb674b4005'
+support_sha256='bbbb2bcc26f782520227398adfb95ad42021e59ea522d4d03fb4752fb701d390'
 bash -c '
 	set -Eeuo pipefail
 	CARCH=x86_64
@@ -32,11 +32,11 @@ bash -c '
 	support_commit="$2"
 	support_sha256="$3"
 	[[ $pkgname == wispr-flow-hyprland ]]
-	[[ $pkgver == 1.6.1655 && $pkgrel == 1 ]]
+	[[ $pkgver == 1.6.1710 && $pkgrel == 1 ]]
 	[[ ${arch[*]} == x86_64 ]]
 	[[ $url == https://github.com/kukapu/whsprflow-arch ]]
 	[[ ${license[*]} == "0BSD AND BSD-3-Clause AND CC-BY-SA-3.0 AND LicenseRef-Proprietary AND MIT AND Unlicense" ]]
-	[[ ${provides[*]} == "wispr-flow=1.6.1655" ]]
+	[[ ${provides[*]} == "wispr-flow=1.6.1710" ]]
 	[[ ${conflicts[*]} == wispr-flow ]]
 	[[ -z ${replaces+x} ]]
 	[[ ${options[*]} == "!strip !debug" ]]
@@ -44,7 +44,7 @@ bash -c '
 	[[ $_support_commit == "$support_commit" ]]
 	[[ ${sha256sums[0]} == "$support_sha256" ]]
 	[[ ${#source[@]} -eq ${#sha256sums[@]} ]]
-	[[ ${noextract[*]} == "WisprFlow-1.6.1655-full.nupkg electron-v43.8.13-linux-x64.zip onnxruntime-node-1.31.1.tgz onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl" ]]
+	[[ ${noextract[*]} == "WisprFlow-1.6.1710-full.nupkg electron-v43.8.13-linux-x64.zip onnxruntime-node-1.31.1.tgz onnxruntime-1.31.1-cp312-cp312-manylinux_2_28_x86_64.whl" ]]
 	for dependency in hicolor-icon-theme hyprland libcups libgcc libstdc++ nodejs pango; do
 		[[ " ${depends[*]} " == *" $dependency "* ]]
 	done
@@ -89,7 +89,7 @@ if command -v makepkg >/dev/null 2>&1; then
 	cmp -s <(printf '%s\n' "$srcinfo") "$aur_dir/.SRCINFO"
 	grep -qxF 'pkgbase = wispr-flow-hyprland' <<< "$srcinfo"
 	grep -qxF 'pkgname = wispr-flow-hyprland' <<< "$srcinfo"
-	grep -qxF $'\tprovides = wispr-flow=1.6.1655' <<< "$srcinfo"
+	grep -qxF $'\tprovides = wispr-flow=1.6.1710' <<< "$srcinfo"
 	grep -qxF $'\tconflicts = wispr-flow' <<< "$srcinfo"
 	! grep -q 'replaces = ' <<< "$srcinfo"
 fi
@@ -205,6 +205,7 @@ HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" WISPR_FLOW_SKIP_HYPR_RELOAD=1 \
 	"$root/bin/wispr-flow-configure" hyprland-rules on
 grep -qxF '# >>> whsprflow-arch rules >>>' "$tmp/config/hypr/hyprland.conf"
 grep -qF 'match:class ^wispr-flow$, match:title ^((Flow )?Hub|Wispr Flow)$' "$tmp/config/hypr/wispr-flow.conf"
+grep -qF 'move (monitor_w-window_w)*0.5 (monitor_h-window_h-24), match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
 grep -qF 'decorate off, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
 grep -qF 'no_blur on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
 grep -qF 'no_shadow on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
@@ -270,6 +271,7 @@ grep -qF "dofile(\"$tmp/config/hypr/wispr-flow.lua\")" "$tmp/config/hypr/hyprlan
 grep -qF 'match = { class = "^wispr-flow$", title = "^((Flow )?Hub|Wispr Flow)$" }' \
 	"$tmp/config/hypr/wispr-flow.lua"
 grep -qF 'size = { 1350, 850 }' "$tmp/config/hypr/wispr-flow.lua"
+grep -qF 'move = { "(monitor_w-window_w)*0.5", "(monitor_h-window_h-24)" }' "$tmp/config/hypr/wispr-flow.lua"
 grep -qF 'decorate = false' "$tmp/config/hypr/wispr-flow.lua"
 grep -qF 'border_size = 0' "$tmp/config/hypr/wispr-flow.lua"
 grep -qF 'no_blur = true' "$tmp/config/hypr/wispr-flow.lua"
