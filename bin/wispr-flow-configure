@@ -230,8 +230,18 @@ hl.window_rule({
 	no_focus = true,
 	no_follow_mouse = true,
 	no_shortcuts_inhibit = true,
+	decorate = false,
 	border_size = 0,
+	no_blur = true,
+	no_shadow = true,
 })
+
+if hl.plugin and hl.plugin.hyprbars then
+	hl.window_rule({
+		match = { class = "^wispr-flow$" },
+		["hyprbars:no_bar"] = true,
+	})
+end
 EOF
 	mv "$tmp" "$hypr_rules_lua"
 	chmod 0644 "$hypr_rules_lua"
@@ -273,7 +283,10 @@ windowrule = float on, match:class ^wispr-flow$, match:title ^(Status|Flow Statu
 windowrule = no_focus on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 windowrule = no_follow_mouse on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 windowrule = no_shortcuts_inhibit on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
+windowrule = decorate off, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 windowrule = border_size 0, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
+windowrule = no_blur on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
+windowrule = no_shadow on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 EOF
 				mv "$tmp" "$hypr_rules"
 				chmod 0644 "$hypr_rules"

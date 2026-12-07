@@ -1,6 +1,6 @@
 # Wispr Flow en Arch Linux / Hyprland
 
-Este proyecto construye **Wispr Flow 1.6.1655** para Linux a partir del paquete
+Este proyecto construye **Wispr Flow 1.6.1710** para Linux a partir del paquete
 oficial de Windows. No es una reimplementacion de Whisper ni usa Wine: conserva
 el cliente Electron, el login, la cuenta Pro y los servicios cloud de Wispr, y
 sustituye solo la integracion Win32 por un helper Linux de codigo abierto.
@@ -166,7 +166,7 @@ pedira `sudo` solamente para las operaciones que lo necesitan.
 
    - instala las dependencias de Arch, incluidos `asar`, XWayland y
      `wl-clipboard`;
-   - descarga el cliente oficial de Wispr Flow `1.6.1655`;
+   - descarga el cliente oficial de Wispr Flow `1.6.1710`;
    - descarga Electron Linux `43.8.13`;
    - usa el helper Linux abierto `0.1.2`, parcheado desde el commit fijado;
    - descarga el modulo SQLite Linux compatible;
@@ -211,7 +211,7 @@ paquetes JavaScript.
 
    ```text
    ==> Instalacion terminada
-   Version:      1.6.1655
+   Version:      1.6.1710
    Tipo:         system
    Ejecutable:   /usr/local/bin/wispr-flow
    ```
@@ -304,8 +304,11 @@ sonidos de Flow. Al pegar, el helper usa `Ctrl+V` normalmente y
 incluido Warp.
 
 Las reglas gestionadas solo coinciden con clase `wispr-flow` y titulo `Hub`,
-`Flow Hub` o `Wispr Flow` (desde 1.6.957). No afectan las ventanas Status,
-Context Menu ni Scratchpad. En
+`Flow Hub` o `Wispr Flow` (desde 1.6.957) para el posicionamiento del Hub, y
+retiran bordes, decoraciones, blur, sombra y la barra de titulo de
+`omarchy-hyprland-titlebars` (`hyprbars:no_bar`, cuando el plugin esta cargado
+en Omarchy 4.6+) para que el indicador transitorio muestre solo el pill de
+grabacion y las ventanas frameless de Wispr Flow no dupliquen cabecera. En
 sesiones Lua se guardan en `~/.config/hypr/wispr-flow.lua` y se cargan con un
 bloque `dofile` gestionado en `hyprland.lua`; en sesiones `.conf` siguen en
 `~/.config/hypr/wispr-flow.conf`. El configurer nunca sobrescribe un archivo
@@ -411,21 +414,18 @@ estar activa en procesos ya iniciados.
 
 ## Verificacion
 
-La version **1.6.1655** utiliza Electron **43.8.13**, de la misma rama que
-el cliente de Windows. El ensamblador comprueba el callback por navegador,
-el arranque de una sola instancia y los parches del indicador de dictado
-antes de empaquetar el ASAR.
+La version **1.6.1710** utiliza Electron **43.8.13**, de la misma rama que
+el cliente de Windows (`43.8.8`), y ONNX Runtime **1.31.1**. El ensamblador
+comprueba el callback por navegador, el arranque de una sola instancia y los
+parches del indicador de dictado antes de empaquetar el ASAR.
 
-El 29 de noviembre de 2026 se probo el arranque con un perfil temporal en
-Omarchy 4.5.0 y Hyprland 0.56.2. El Hub se abrio en Wayland nativo, el helper
-respondio, SQLite completo 188 migraciones y la segunda instancia cerro el Hub
-con `--quit-app`.
-Al repetir la prueba con un perfil creado por **1.6.957**, SQLite paso de
-157 a 188 migraciones y conservo los datos de prueba.
-Con el lanzador y el archivo de escritorio del paquete se verificaron los
-enlaces `wispr-flow:` con el Hub cerrado y abierto, la visibilidad del Hub y
-el cierre con helpers de otra instalacion activos. `--doctor` identifica la
-base de datos activa en su ruta original.
+El 7 de diciembre de 2026 se probo el ensamblado completo y el arranque con
+perfil temporal en Omarchy 4.6.0-1 y Hyprland 0.57.2 (con
+`omarchy-hyprland-titlebars` / `hyprbars` activo). ONNX CPU y fastText pasaron
+las pruebas, SQLite completo 192 migraciones, el helper respondio en backend
+Wayland, `--hide`/`--show`/`--stop` funcionaron sin errores y se verifico
+visualmente que ni el indicador transitorio de dictado ni Flow Hub muestran
+barra de titulo de `hyprbars`.
 
 Para revisar si hay una nueva version, consulta el
 [manifiesto de Windows](https://dl.wisprflow.com/wispr-flow/win32/latest.json).
@@ -434,6 +434,11 @@ identifica el `.nupkg` equivalente. Fija el SHA-256 del paquete oficial y
 ejecuta `tests/smoke.sh` y `makepkg --noconfirm` antes de publicar la receta.
 
 ### Verificaciones anteriores
+
+La version **1.6.1655** (29 de noviembre de 2026) se probo en Omarchy 4.5.0 y
+Hyprland 0.56.2: SQLite paso de 157 a 188 migraciones, el Hub se abrio en
+Wayland nativo, se verificaron enlaces `wispr-flow:` y el cierre con helpers de
+otra instalacion activos.
 
 La actualizacion 1.6.957 adapta el resolver extraido del helper, el entorno
 del proceso, la ventana de reuniones y los puntos de insercion del indicador

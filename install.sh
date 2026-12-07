@@ -3,13 +3,13 @@
 set -Eeuo pipefail
 IFS=$'\n\t'
 
-readonly APP_VERSION='1.6.1655'
+readonly APP_VERSION='1.6.1710'
 readonly ELECTRON_VERSION='43.8.13'
 readonly PORT_COMMIT='ed9d3460abafe7b1a070cdf64ae249bec505b098'
 readonly HELPER_COMMIT='fa93fcf31d9ee7a9591a8dce1852f815d1b0dec5'
 readonly NUPKG_NAME="WisprFlow-${APP_VERSION}-full.nupkg"
 readonly NUPKG_URL="https://dl.wisprflow.com/wispr-flow/win32/x64/${NUPKG_NAME}"
-readonly NUPKG_SHA256='2e4f495037930663b19edad4e920b833443e387ee203de896d8df8d98864253c'
+readonly NUPKG_SHA256='24d5e1d90be7070774eb58e7d4ca112d178bf2747901d94b17359ed57b339122'
 readonly ELECTRON_NAME="electron-v${ELECTRON_VERSION}-linux-x64.zip"
 readonly ELECTRON_URL="https://github.com/electron/electron/releases/download/v${ELECTRON_VERSION}/${ELECTRON_NAME}"
 readonly ELECTRON_SHA256='eeffe4c07910744a3548adf718e54a8275c067c66d734901788967466830ad11'

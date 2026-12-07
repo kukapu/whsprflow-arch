@@ -205,6 +205,9 @@ HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" WISPR_FLOW_SKIP_HYPR_RELOAD=1 \
 	"$root/bin/wispr-flow-configure" hyprland-rules on
 grep -qxF '# >>> whsprflow-arch rules >>>' "$tmp/config/hypr/hyprland.conf"
 grep -qF 'match:class ^wispr-flow$, match:title ^((Flow )?Hub|Wispr Flow)$' "$tmp/config/hypr/wispr-flow.conf"
+grep -qF 'decorate off, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
+grep -qF 'no_blur on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
+grep -qF 'no_shadow on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$' "$tmp/config/hypr/wispr-flow.conf"
 
 HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" \
 	"$root/bin/wispr-flow-configure" autostart on
@@ -267,7 +270,11 @@ grep -qF "dofile(\"$tmp/config/hypr/wispr-flow.lua\")" "$tmp/config/hypr/hyprlan
 grep -qF 'match = { class = "^wispr-flow$", title = "^((Flow )?Hub|Wispr Flow)$" }' \
 	"$tmp/config/hypr/wispr-flow.lua"
 grep -qF 'size = { 1350, 850 }' "$tmp/config/hypr/wispr-flow.lua"
+grep -qF 'decorate = false' "$tmp/config/hypr/wispr-flow.lua"
 grep -qF 'border_size = 0' "$tmp/config/hypr/wispr-flow.lua"
+grep -qF 'no_blur = true' "$tmp/config/hypr/wispr-flow.lua"
+grep -qF 'no_shadow = true' "$tmp/config/hypr/wispr-flow.lua"
+grep -qF '["hyprbars:no_bar"] = true' "$tmp/config/hypr/wispr-flow.lua"
 
 HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/config" WISPR_FLOW_SKIP_HYPR_RELOAD=1 \
 	"$root/bin/wispr-flow-configure" hyprland-rules check
