@@ -34,7 +34,7 @@ integracion automatica soporta tanto `hyprland.conf` como la entrada Lua
 
 ### Ruta 2: AUR
 
-La receta de `packaging/aur/` construye **1.6.1655-1**. Usa las mismas fuentes
+La receta de `packaging/aur/` construye **1.6.1710-1**. Usa las mismas fuentes
 y el mismo ensamblador que `install.sh`, con Electron **43.8.13**. La
 instalacion de sistema incluye `chrome-sandbox` con permisos SUID.
 
@@ -304,11 +304,14 @@ sonidos de Flow. Al pegar, el helper usa `Ctrl+V` normalmente y
 incluido Warp.
 
 Las reglas gestionadas solo coinciden con clase `wispr-flow` y titulo `Hub`,
-`Flow Hub` o `Wispr Flow` (desde 1.6.957) para el posicionamiento del Hub, y
-retiran bordes, decoraciones, blur, sombra y la barra de titulo de
-`omarchy-hyprland-titlebars` (`hyprbars:no_bar`, cuando el plugin esta cargado
-en Omarchy 4.6+) para que el indicador transitorio muestre solo el pill de
-grabacion y las ventanas frameless de Wispr Flow no dupliquen cabecera. En
+`Flow Hub` o `Wispr Flow` (desde 1.6.957) para el posicionamiento del Hub;
+centran en la parte inferior del monitor activo el indicador transitorio
+(`move = { "(monitor_w-window_w)*0.5", "(monitor_h-window_h-24)" }`, valido
+tanto en monitores horizontales como verticales rotados), y retiran bordes,
+decoraciones, blur, sombra y la barra de titulo de `omarchy-hyprland-titlebars`
+(`hyprbars:no_bar`, cuando el plugin esta cargado en Omarchy 4.6+) para que el
+indicador muestre solo el pill de grabacion y las ventanas frameless de Wispr
+Flow no dupliquen cabecera. En
 sesiones Lua se guardan en `~/.config/hypr/wispr-flow.lua` y se cargan con un
 bloque `dofile` gestionado en `hyprland.lua`; en sesiones `.conf` siguen en
 `~/.config/hypr/wispr-flow.conf`. El configurer nunca sobrescribe un archivo

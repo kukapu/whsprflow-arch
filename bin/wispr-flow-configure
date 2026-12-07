@@ -227,6 +227,7 @@ hl.window_rule({
 hl.window_rule({
 	match = { class = "^wispr-flow$", title = "^(Status|Flow Status Indicator)$" },
 	float = true,
+	move = { "(monitor_w-window_w)*0.5", "(monitor_h-window_h-24)" },
 	no_focus = true,
 	no_follow_mouse = true,
 	no_shortcuts_inhibit = true,
@@ -280,6 +281,7 @@ windowrule = size 1350 850, match:class ^wispr-flow$, match:title ^((Flow )?Hub|
 windowrule = persistent_size on, match:class ^wispr-flow$, match:title ^((Flow )?Hub|Wispr Flow)$
 windowrule = no_shortcuts_inhibit on, match:class ^wispr-flow$, match:title ^((Flow )?Hub|Wispr Flow)$
 windowrule = float on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
+windowrule = move (monitor_w-window_w)*0.5 (monitor_h-window_h-24), match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 windowrule = no_focus on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 windowrule = no_follow_mouse on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
 windowrule = no_shortcuts_inhibit on, match:class ^wispr-flow$, match:title ^(Status|Flow Status Indicator)$
